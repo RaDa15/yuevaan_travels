@@ -5,6 +5,8 @@ import Icon from '@/components/icons';
 import { getTrekById } from '@/lib/selectors';
 import styles from './PackageDetail.module.css';
 
+const BASE_PATH = (process.env.NEXT_PUBLIC_BASE_PATH || '').replace(/\/+$/, '');
+
 export default function TrekMapSection({ mapIds, mapIntro, tourTitle }) {
   const maps = mapIds.map((id) => getTrekById(id)).filter(Boolean);
   const [selectedIdx, setSelectedIdx] = useState(0);
@@ -12,7 +14,7 @@ export default function TrekMapSection({ mapIds, mapIntro, tourTitle }) {
   if (maps.length === 0) return null;
 
   const currentMap = maps[selectedIdx] || maps[0];
-  const mapUrl = `${currentMap.file}${currentMap.file.includes('?') ? '&' : '?'}v=2026-12-24-3`;
+  const mapUrl = `${BASE_PATH}${currentMap.file}${currentMap.file.includes('?') ? '&' : '?'}v=2026-12-24-3`;
 
   return (
     <section id="trek-3d-map" className={`pkg-section ${styles.mapSection}`}>

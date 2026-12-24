@@ -30,7 +30,7 @@ function prefixPublicAssetUrls(outDir, basePath) {
   if (!basePath) return 0;
   const escapedBase = basePath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const alreadyPrefixed = new RegExp(`${escapedBase}/(images|logos|videos|preloader|maps)/`, 'g');
-  const rawAssetUrl = /(["'(\s=\\])\/(images|logos|videos|preloader|maps)\//g;
+  const rawAssetUrl = /(["'`(\s=\\])\/(images|logos|videos|preloader|maps)\//g;
   const textExts = new Set(['.html', '.css', '.js', '.txt', '.json']);
   let rewrittenCount = 0;
 
