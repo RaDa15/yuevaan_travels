@@ -1,0 +1,652 @@
+.wrap {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  gap: 32px;
+  align-items: start;
+}
+
+@media (max-width: 1024px) {
+  .wrap {
+    grid-template-columns: 1fr;
+  }
+}
+
+.leftCol {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.sectionCard {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 20px;
+  padding: 26px 28px;
+  box-shadow: var(--shadow-xs);
+}
+
+@media (max-width: 640px) {
+  .sectionCard {
+    padding: 20px 18px;
+  }
+}
+
+.stepHead {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  margin-bottom: 20px;
+}
+
+.stepBadge {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--color-accent);
+  color: #FFFFFF;
+  font-size: 13.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.stepTitle {
+  font-family: var(--font-serif);
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--color-text);
+  line-height: 1.2;
+  margin: 0;
+}
+
+.stepSub {
+  font-size: 13.5px;
+  color: var(--color-muted);
+  margin: 4px 0 0;
+  line-height: 1.5;
+}
+
+/* Quick Add Location Bar */
+.pickerLabel {
+  display: block;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--color-muted);
+  margin-bottom: 8px;
+}
+
+.locationChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.locationChipBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 13px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-base);
+  color: var(--color-text);
+  font-size: 13px;
+  font-weight: 600;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.locationChipBtn:hover {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+  background: rgba(0, 103, 177, 0.06);
+}
+
+.otherLocRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 20px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.otherLocSelect {
+  flex: 1;
+  min-width: 220px;
+  max-width: 340px;
+}
+
+.addStopBtn {
+  height: 44px;
+  padding: 0 18px;
+  border-radius: var(--radius-full);
+  background: var(--color-neutral);
+  color: #FFFFFF;
+  font-size: 13.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: background-color 0.15s ease;
+}
+
+.addStopBtn:hover:not(:disabled) {
+  background: var(--color-accent);
+}
+
+.addStopBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Selected Stop Cards */
+.stopsList {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.emptyStops {
+  padding: 24px;
+  border-radius: 14px;
+  border: 1.5px dashed var(--color-border-strong);
+  background: var(--color-base);
+  text-align: center;
+  font-size: 14px;
+  color: var(--color-muted);
+}
+
+.stopCard {
+  border: 1px solid var(--color-border);
+  border-radius: 16px;
+  background: var(--color-base);
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.stopTopRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.stopTitleGroup {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+}
+
+.stopNum {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--color-neutral);
+  color: #FFFFFF;
+  font-size: 12.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.stopName {
+  font-family: var(--font-serif);
+  font-size: 21px;
+  font-weight: 700;
+  color: var(--color-text);
+  line-height: 1.2;
+  margin: 0;
+}
+
+.stopMetaLine {
+  font-size: 12.5px;
+  color: var(--color-text-secondary);
+  margin-top: 3px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+}
+
+.permitBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  background: rgba(180, 83, 9, 0.14);
+  color: var(--color-warning);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.stopActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.iconActionBtn {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 14px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.iconActionBtn:hover:not(:disabled) {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+.iconActionBtn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.removeActionBtn:hover:not(:disabled) {
+  border-color: var(--color-danger);
+  color: var(--color-danger);
+}
+
+.nightsRow {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 8px;
+  background: var(--color-surface);
+  overflow: hidden;
+  height: 34px;
+}
+
+.nightsBtn {
+  width: 30px;
+  height: 34px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--color-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.nightsBtn:hover:not(:disabled) {
+  background: var(--color-surface-2);
+}
+
+.nightsBtn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.nightsVal {
+  padding: 0 9px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--color-text);
+  border-left: 1px solid var(--color-border-subtle);
+  border-right: 1px solid var(--color-border-subtle);
+  white-space: nowrap;
+}
+
+.locInfoBox {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 8px 16px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-subtle);
+  font-size: 12.5px;
+  color: var(--color-text-secondary);
+}
+
+.locInfoLabel {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+}
+
+.locInfoWide {
+  grid-column: 1 / -1;
+}
+
+/* Hotels Inside Each Stop Card */
+.stopHotelsWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stopHotelsHeading {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.hotelGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 10px;
+}
+
+.hotelOption {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 13px;
+  border-radius: 12px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.hotelOption:hover {
+  border-color: var(--color-accent);
+}
+
+.hotelOptionSelected {
+  border-color: var(--color-accent);
+  background: rgba(0, 103, 177, 0.06);
+}
+
+.hotelCheck {
+  margin-top: 3px;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--color-accent);
+  flex-shrink: 0;
+}
+
+.hotelMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.hotelName {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.hotelSub {
+  color: var(--color-muted);
+}
+
+.hotelTags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.tagPill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: var(--radius-full);
+  background: var(--color-surface-2);
+  color: var(--color-text-secondary);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.tagDot {
+  background: rgba(21, 128, 61, 0.12);
+  color: var(--color-success);
+}
+
+.noHotelsNote {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-subtle);
+  font-size: 12.5px;
+  color: var(--color-muted);
+}
+
+/* Guides Selection Grid */
+.guideStyleRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.styleChip {
+  padding: 7px 14px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.styleChipActive {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  color: #FFFFFF;
+}
+
+.guideGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+}
+
+.guideCard {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px solid var(--color-border);
+  background: var(--color-base);
+  text-align: left;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.guideCard:hover {
+  border-color: var(--color-accent);
+}
+
+.guideCardSelected {
+  border-color: var(--color-accent);
+  background: rgba(0, 103, 177, 0.06);
+}
+
+.guideTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.guideName {
+  font-family: var(--font-serif);
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.availPill {
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.availFree {
+  background: rgba(21, 128, 61, 0.12);
+  color: var(--color-success);
+}
+
+.availBusy {
+  background: var(--color-surface-2);
+  color: var(--color-muted);
+}
+
+.guideDetail {
+  font-size: 12.5px;
+  color: var(--color-text-secondary);
+  line-height: 1.45;
+}
+
+/* Sticky No-Price Summary Sidebar */
+.aside {
+  position: sticky;
+  top: 92px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.summaryCard {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 20px;
+  padding: 22px;
+  box-shadow: var(--shadow-sm);
+}
+
+.summaryTitle {
+  font-family: var(--font-serif);
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--color-text);
+  margin: 0 0 4px;
+}
+
+.summaryDates {
+  font-size: 13px;
+  color: var(--color-muted);
+  padding-bottom: 14px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.summaryRouteList {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.summaryRouteItem {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--color-text);
+}
+
+.summaryRouteSub {
+  display: block;
+  font-size: 11.5px;
+  color: var(--color-muted);
+}
+
+.quoteNoticeBox {
+  background: rgba(0, 103, 177, 0.06);
+  border: 1px solid rgba(0, 103, 177, 0.25);
+  border-radius: 14px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.quoteNoticeTitle {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--color-accent);
+}
+
+.quoteNoticeDesc {
+  font-size: 12.5px;
+  color: var(--color-text-secondary);
+  line-height: 1.5;
+  margin: 0;
+}
+
+.summaryRow {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  color: var(--color-text-secondary);
+  margin-bottom: 8px;
+}
+
+.summaryRow strong {
+  color: var(--color-text);
+}
+
+.row2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+@media (max-width: 640px) {
+  .row2 {
+    grid-template-columns: 1fr;
+  }
+}
+
+.formStack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.travelersGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+
+@media (max-width: 680px) {
+  .travelersGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.termsBox {
+  margin-top: 4px;
+}

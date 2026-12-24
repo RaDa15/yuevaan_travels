@@ -298,3 +298,398 @@
 .summaryTotalAccent {
   color: var(--color-accent);
 }
+
+/* Dzongkhag Hotel Picker & Required Documents Checklist (Request to Book) */
+.hotelPickerWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.dzongkhagBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+}
+
+.dzongkhagTabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.dzongkhagTab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--color-border-strong);
+  background-color: var(--color-base);
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.dzongkhagTab:hover {
+  border-color: var(--color-accent);
+  color: var(--color-text);
+}
+
+.dzongkhagTabActive {
+  background-color: var(--color-neutral);
+  border-color: var(--color-neutral);
+  color: var(--color-base);
+}
+
+.dzongkhagTabActive:hover {
+  color: var(--color-base);
+}
+
+.dzongkhagTabPicked {
+  border-color: var(--color-accent);
+}
+
+.dzongkhagCount {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: var(--radius-full);
+  background-color: rgba(15, 23, 42, 0.08);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.dzongkhagTabActive .dzongkhagCount {
+  background-color: rgba(255, 255, 255, 0.22);
+  color: var(--color-base);
+}
+
+.dzongkhagOtherSelect {
+  min-width: 190px;
+  max-width: 240px;
+  padding-top: 7px;
+  padding-bottom: 7px;
+  font-size: 13px;
+}
+
+.hotelValleyHeading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13.5px;
+  color: var(--color-text-secondary);
+}
+
+.hotelValleyHeading strong {
+  color: var(--color-text);
+}
+
+.hotelCardsGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+@media (max-width: 680px) {
+  .hotelCardsGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.hotelOptionCard {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 14px;
+  border: 1.5px solid var(--color-border);
+  background-color: var(--color-surface);
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+}
+
+.hotelOptionCard:hover {
+  border-color: var(--color-border-strong);
+  box-shadow: var(--shadow-xs);
+}
+
+.hotelOptionCardSelected {
+  border-color: var(--color-accent);
+  background-color: rgba(0, 103, 177, 0.04);
+  box-shadow: var(--shadow-xs);
+}
+
+.hotelCheckbox {
+  margin-top: 3px;
+  width: 17px;
+  height: 17px;
+  accent-color: var(--color-accent);
+  flex-shrink: 0;
+}
+
+.hotelCardBody {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.hotelCardTop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.hotelTierBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  background-color: var(--color-surface-2);
+  border: 1px solid var(--color-border);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.hotelDotBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  background-color: rgba(21, 128, 61, 0.1);
+  color: var(--color-success);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.hotelMealBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  background-color: rgba(0, 103, 177, 0.1);
+  color: var(--color-accent);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.hotelName {
+  font-family: var(--font-serif);
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--color-text);
+  line-height: 1.2;
+}
+
+.hotelAddress {
+  font-size: 12.5px;
+  color: var(--color-text-secondary);
+  line-height: 1.4;
+}
+
+.hotelNote {
+  font-size: 12px;
+  color: var(--color-muted);
+  line-height: 1.45;
+}
+
+.hotelEmptyBox {
+  padding: 20px;
+  border-radius: 14px;
+  border: 1px dashed var(--color-border-strong);
+  background-color: var(--color-surface);
+  font-size: 13.5px;
+  color: var(--color-text-secondary);
+  line-height: 1.55;
+}
+
+.selectedStaysBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--color-accent);
+  background-color: rgba(0, 103, 177, 0.05);
+}
+
+.selectedStaysPills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.selectedStayChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--radius-full);
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.selectedStayRemove {
+  border: none;
+  background: transparent;
+  color: var(--color-muted);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+}
+
+.selectedStayRemove:hover {
+  color: var(--color-danger);
+}
+
+/* Required Documents Section */
+.docsCallout {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 15px;
+  margin-bottom: 14px;
+  border-radius: 12px;
+  background-color: rgba(0, 103, 177, 0.06);
+  border: 1px solid rgba(0, 103, 177, 0.22);
+  font-size: 13.5px;
+  color: var(--color-text-secondary);
+  line-height: 1.5;
+}
+
+.docsCallout strong {
+  color: var(--color-text);
+}
+
+.docsStagesGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+@media (max-width: 720px) {
+  .docsStagesGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.docsStageCard {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px;
+  border-radius: 16px;
+  border: 1px solid var(--color-border);
+  background-color: var(--color-surface);
+}
+
+.docsStageHeader {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.docsStageEyebrow {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-accent);
+}
+
+.docsStageTitle {
+  font-family: var(--font-serif);
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--color-text);
+  margin: 0;
+  line-height: 1.25;
+}
+
+.docsList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.docsListItem {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--color-text-secondary);
+  line-height: 1.48;
+}
+
+.docsCheckIcon {
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-full);
+  background-color: rgba(21, 128, 61, 0.12);
+  color: var(--color-success);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.docsItemTitle {
+  display: block;
+  font-weight: 700;
+  color: var(--color-text);
+  margin-bottom: 1px;
+}
+
+.summaryStaysList {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--color-border);
+  font-size: 12.5px;
+  color: var(--color-text-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.summaryStaysLabel {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--color-muted);
+}

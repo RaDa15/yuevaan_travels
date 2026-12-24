@@ -78,9 +78,6 @@ export default function StorySection() {
             </div>
 
             <div className={styles.storyActions}>
-              <Button href="/plan-my-trip" variant="primary" className={styles.storyActionBtn}>
-                Plan A Custom Tour
-              </Button>
               <Button href="/about" variant="outline" className={styles.storyActionBtn}>
                 Meet Our Guides
               </Button>

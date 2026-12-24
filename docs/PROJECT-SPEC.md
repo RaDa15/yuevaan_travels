@@ -156,7 +156,7 @@ Only `visitor` uses the website UI. `editor` works in the code repository. `desk
 | F-08 | Request to Book | `/plan-my-trip?tour=slug`: choose tour and arrival date, traveller steppers, lead-traveller form, live estimate, submit to the enquiry endpoint, confirmation with reference, email/WhatsApp fallback if the server is unreachable | Must | visitor, desk |
 | F-09 | Contact enquiry | Contact page form (name, email, phone, dates, party, message) posted to the enquiry endpoint with the same confirmation and fallback | Must | visitor, desk |
 | F-10 | About & Legal | About page (story, pillars, accreditations) and Legal page (privacy, terms, booking and cancellation policy) | Must | visitor |
-| F-11 | 3D trek maps | Existing standalone MapLibre map pages kept as static files and embedded: trek hub with route pills on the Trekking page; map section on the 5 packages that have maps (Chele La biking, Dagala, Druk Path, Jomolhari, and Western Bhutan with a two-route switcher) | Must | visitor |
+| F-11 | 3D trek maps | Standalone MapLibre map pages kept as static files (one shared engine, D-32) and embedded: trek hub with route pills on the Trekking page; map section on the 5 packages that have maps (Chele La biking, Dagala, Druk Path, Jomolhari, and Western Bhutan with a two-route switcher) | Must | visitor |
 | F-12 | SEO & legacy URLs | Per-page title, description and Open Graph tags; generated `sitemap.xml` and `robots.txt`; 301 redirects from every old `.html` address | Must | visitor |
 | F-13 | Enquiry endpoint | Keep the dependency-free Node server: serve the static build, accept `POST /api/inquiries`, store records outside the public folder, forward to an optional webhook, add rate limiting and a spam honeypot | Must | desk |
 | F-14 | Motion | Scroll-reveal entrance animations and hover states as in the current site, fully disabled for `prefers-reduced-motion` | Should | visitor |
@@ -411,7 +411,7 @@ Client and server apply the same rules (server is authoritative).
 | Content | Plain JS data modules in `data/` (tours, regions, experiences, reviews, site, treks) | — | No database or CMS needed for ~25 tours; editors change one file and rebuild (D-04) |
 | Server | Existing dependency-free Node `server.js` (ES module), updated | Node 22 LTS (≥ 20.9 required by Next 16) | Serves the `out/` folder, the enquiry endpoint and legacy redirects (D-05, D-09) |
 | Enquiry storage | NDJSON file outside the web root (`INQUIRIES_DIR`) | — | Already in place; append-only, easy to read and back up |
-| Maps | Existing standalone HTML pages using MapLibre GL 5.24 from unpkg, satellite tiles from ArcGIS World Imagery, terrain from AWS Terrarium tiles | as today | Working today; embedded via `<iframe>` in v1 (D-06) |
+| Maps | Standalone HTML pages with one shared engine in `public/maps/shared/` (D-32), using MapLibre GL 5.24 from unpkg, satellite tiles from ArcGIS World Imagery, terrain from AWS Terrarium tiles | as today | Working today; embedded via `<iframe>` in v1 (D-06) |
 | Video | Hero loops (`flight-preloader.mp4` 3.9 MB, `paro-valley-loop.mp4` 0.4 MB) in `public/videos/`; full film (136 MB) on external hosting | — | Large film must not ship in the build (D-07) |
 | Linting | ESLint with `eslint-config-next` | matches Next | Catches hook and accessibility mistakes |
 | Package manager | npm | 10.x | Already used by the project |
@@ -533,7 +533,7 @@ All pages are built ahead of time from the data files and served as static files
 | Client components (`'use client'`) | Interactivity only: nav state, drawer, preloader, hero video, region switcher, category tabs, experience filter, map route pills, film player, booking and contact forms, scroll reveal | Browser APIs; `lib/api.js` for submissions |
 | `lib/` helpers | Formatting (BR-01, BR-02, BR-04), data selectors (BR-10–BR-12), form validation (§5 of Business Rules), API client | Data modules |
 | `server.js` | Static file serving from `STATIC_DIR`, 301 legacy redirects, `POST /api/inquiries` with validation, rate limit, honeypot, NDJSON append, webhook | File system, webhook |
-| Map pages (`public/maps/`) | Standalone 3D trek maps (unchanged in v1) | unpkg, ArcGIS, AWS terrain tiles |
+| Map pages (`public/maps/`) | Standalone 3D trek maps: 7 thin HTML pages plus `shared/` (engine, styles, trek data; D-32) | unpkg, ArcGIS, AWS terrain tiles |
 
 ### 3. Folder structure
 
@@ -589,6 +589,7 @@ yuevaan-travels/
 │   ├── logos/                   # copied from Travel_Agency/logos
 │   ├── videos/                  # Bhutan-Home-Film No-Text 720P.mp4, Discover-Bhutan Full-Film 1080P District-Map.mp4, flight-preloader.mp4, paro-valley-loop.mp4
 │   └── maps/                    # the 7 map pages in use (trek-map + 6 *-trek-map)
+│       └── shared/              # trek-map.js (engine), trek-map.css, treks-data.js (routes, stops, landmarks, Bhutan borders)
 ├── scripts/
 │   └── check-data.mjs           # BR-18 integrity check; also writes public/tour-catalogue.json
 │                                #   ({slug,title,nights,price}[]) that server.js loads at startup
@@ -1214,7 +1215,7 @@ Copy (headings, paragraphs, button labels) is carried over word for word from th
 | SCR-10 | About | `/about` (+ `#our-story`, `#certifications`) | visitor | Story, pillars, accreditations | F-10 |
 | SCR-11 | Legal | `/legal` (+ `#privacy`, `#terms`, `#booking-policy`) | visitor | Policies | F-10 |
 | SCR-12 | Not found | any unknown path | visitor | 404 with "Return Home" | F-01 |
-| SCR-13 | Trek map (standalone) | `/maps/{trek-id}.html`, `/maps/trek-map.html?trek={hubId}` | visitor | Full-screen 3D map (unchanged HTML) | F-11 |
+| SCR-13 | Trek map (standalone) | `/maps/{trek-id}.html`, `/maps/trek-map.html?trek={hubId}` | visitor | Full-screen 3D map | F-11 |
 | SCR-14 | Thank you | `/thank-you?ref=…` | visitor | Confirmation after a no-JavaScript form post | F-08, F-09 |
 
 ### 2. Navigation map
@@ -1365,7 +1366,9 @@ flowchart TD
 - **Components:** "404", "The page you requested could not be found.", "Return Home" primary button; full site shell around it (replaces today's bare HTML string in `server.js`).
 
 #### SCR-13 Trek map (standalone)
-- Unchanged HTML from `Travel_Agency/maps/` (7 files kept). Opens in a new tab from "Open Full Screen 3D Map" links; embedded in SCR-04 and SCR-06 iframes with `loading="lazy"` and `allowfullscreen`.
+- **Components:** route panel (distance, time, climb, highest point; tabs Stages, Location, Good to know) → 3D map with numbered stops, landmarks and a small "Where in Bhutan?" map → playback and elevation profile. The same numbers mark each stop in the list, on the map and on the profile. At 820px and below the panel opens as an overlay.
+- `?tools=1` adds a staff-only GPX preview. Edit routes, stops and notes in `public/maps/shared/treks-data.js`; raise the `?v=` date in the 7 pages after any change in `shared/`, because `/maps/*` is cached for 7 days.
+- 7 pages, one engine (D-32). Opens in a new tab from "Open Full Screen 3D Map" links; embedded in SCR-04 and SCR-06 iframes with `loading="lazy"` and `allowfullscreen`.
 
 #### SCR-14 Thank you
 - **Components:** heading "Thank you — your request was received", reference line (from `?ref=`, client-side; hidden if absent), next-steps text, buttons "Back to Home" and "Browse Popular Tours".
@@ -1883,7 +1886,7 @@ Build in a **new folder** (`yuevaan-travels/`) next to the old `Travel_Agency/` 
 - Build only what the current phase asks for. Don't add features, screens, fields or settings that aren't in the docs.
 - Don't build anything in [01-PRD.md](#prd--yuevaan-bhutan-travels-react-rebuild) → "Out of scope" (no React map rewrite, no Three.js journey, no payments, no CMS, no newsletter).
 - Ask before adding any new dependency, and say why. Pre-approved: `next`, `react`, `react-dom`, `eslint`, `eslint-config-next`, and `cheerio` (Phase 1 only, then removed).
-- Don't refactor unrelated code while working on a task. Don't touch the 7 map HTML files in `public/maps/` except to fix a broken path.
+- Don't refactor unrelated code while working on a task. Don't touch `public/maps/` (7 pages and `shared/`) except to fix a broken path or when the user asks for a map change.
 
 ### 3. When docs and code disagree
 
@@ -2015,6 +2018,8 @@ Decisions D-01 to D-11 are in [03-TRD.md](#trd--yuevaan-bhutan-travels-react-reb
 | D-29 | 2026-11-19 | Isolated `/admin` into a standalone Admin Portal via `SiteChrome.jsx` (omits public navbar, mobile bar, and public footer on `/admin`, rendering a dedicated dark slate portal header & internal footer), moved default server port to `8081` (avoiding XAMPP Apache on `8080`), and added dedicated `ADMIN_PORT` (`8082`) portal server (`createAdminPortalServer`) in `server.js` | User requested a dedicated standalone portal for the Admin Dashboard completely separate from the public tourist website navbar and footer |
 | D-30 | 2026-11-19 | Upgraded standalone Admin Portal (Phases 1 + 2) with collapsible sidebar & smart header (`Ctrl+K` quick search, 24h SLA notification bell, BTT clock), Overview tab with 5 KPIs + 6 zero-dependency pure-SVG charts (`lib/admin-analytics.js` + `PortalCharts.jsx`), Split/Table/Kanban bookings views, Bhutan Cost/SDF breakdown & 7-step Visa/Permits/SDF checklist, 1-click Gmail/WhatsApp templates, printable voucher, multi-user RBAC (`lib/admin-store.js` with `scrypt` hashing & revocable sessions in `.data/`), Email Logs, Audit Log, and 1-click sanitized JSON backup | Approved implementation plan (`implementation_plan.md`) delivering a complete zero-dependency Bhutan tour operator reservations and operations portal |
 | D-31 | 2026-11-19 | Upgraded to Dynamic Next.js SSR (removed `output: 'export'`, kept dual ports `PORT=8081` public + `ADMIN_PORT=8082` standalone portal), added PostgreSQL repository (`lib/db/schema.js`, `lib/db/postgres-store.js`, `lib/db/index.js` via `DATABASE_URL` with automatic `.data/` fallback), added Owner-editable Bhutan Statutory Rates & Agency References (`PATCH /api/admin/settings` + `lib/site-settings.js` updating public pages & emails live with zero rebuild), and separated 4 role-tailored dashboards: Owner (Executive & Governance only — no booking inbox), Desk Manager (full queue oversight + audited Confirmation Override), Reservations (scalable `1 → N` seats with Unassigned Queue Claim), and Finance (Payments & Deposits verification gate unlocking `Confirmed` + Bhutan SDF & Visa Remittance Ledger + Financial CSV export) | Approved `implementation_plan_v2.md` & `role-and-db-architecture.md` matching Yuevaan's real Thimphu operations workflow and real-time dynamic database requirement |
+| D-32 | 2026-12-24 | Redesigned the 7 trek maps with site tokens, and moved their code into one shared engine and data file in `public/maps/shared/`. Pages stay standalone HTML in an `<iframe>` (D-06 still holds). Added stages, a Location tab (dzongkhag, coordinates, Google Maps links, landmarks) and a Bhutan locator map | User asked to improve the design of the maps and the location | 
+| D-32 | 2026-12-24 | Replaced the flat SVG footer scene with an original Blender-rendered Himalayan dawn panorama (`public/images/footer-himalaya.webp`, a 4:3 `-mobile` crop, and `footer-plane.webp`) in `FooterScenicBand.jsx` | User asked for a realistic footer background; the art fades from `--color-base` to `--color-neutral`, so no new UI colours are added |
 
 ### Spec changes
 
@@ -2025,6 +2030,7 @@ Decisions D-01 to D-11 are in [03-TRD.md](#trd--yuevaan-bhutan-travels-react-reb
 | 2026-11-17 | AC-25 / SCR-01..14 | Scoped `AC-25` licence number check to About, Contact, Legal (omitted from footer) | User approved removing `(Department of Tourism Licence DoT/TO/2026/1042)` from the footer |
 | 2026-11-18 | TRD D-07 / Architecture / Backend Schema | Updated `site.media.filmUrl` default fallback from `''` to `/videos/discover-bhutan_full-film_1080p_district-map.mp4` stored in `public/videos/` | User supplied updated `discover-bhutan_full-film_1080p_district-map.mp4` and requested wiring it into the Home page film showcase |
 | 2026-11-18 | Architecture / SCR-02 / AC-27 | Added `/destinations/[region]/[category]` (31 pages) and `/destinations/[region]/[category]/[site]` (92 pages), updated `sitemap.js` and `AC-27` count (42 → 165) | User approved dedicated sites and location-itinerary drill-down flow from Destinations |
+| 2026-12-24 | F-11 / TRD / Architecture / SCR-13 / Rules | Trek maps are no longer "unchanged HTML": shared engine, new layout, Location tab (D-32) | User asked to improve the design of the maps and the location |
 
 ### Known issues & tech debt
 
@@ -2047,3 +2053,5 @@ Decisions D-01 to D-11 are in [03-TRD.md](#trd--yuevaan-bhutan-travels-react-reb
 - 2026-11-19 — Added automatic email delivery (`lib/mailer.js`, Gmail SMTP & Resend API, zero external npm dependencies) and password-protected `/admin` Bookings Dashboard (`app/admin/*` + `/api/admin/*` HMAC-signed HttpOnly session endpoints + `.data/inquiry-meta.json` persistence in `server.js`), updated `.env.example`, and added end-to-end automated tests in `tests/admin-and-mailer.test.mjs` (`D-28`).
 - 2026-11-19 — Isolated `/admin` into a dedicated standalone Admin Portal (`SiteChrome.jsx`, `PORT=8081`, `ADMIN_PORT=8082`, `D-29`) and completed Phases 1 + 2 Admin Portal upgrade: collapsible sidebar + smart header (`Ctrl+K` search, SLA alert bell, BTT clock), 5 KPIs + 6 pure-SVG charts (`lib/admin-analytics.js`, `PortalCharts.jsx`), Split/Table/Kanban Bookings views, Bhutan Cost/SDF breakdown & 7-step Visa/Permits/SDF checklist, reply templates, printable voucher, multi-user RBAC (`lib/admin-store.js` with `scrypt` & revocable sessions), Email Logs, Audit Log, and sanitized JSON backups (`D-30`).
 - 2026-11-19 — Completed v2 Dynamic Database & 4-Role Architecture upgrade (`D-31`): added PostgreSQL (`pg`) store with auto-schema & `.data/` fallback (`lib/db/*`), switched to dynamic Next.js SSR (`server.js` + `lib/site-settings.js`), built Owner-editable live Bhutan Statutory Rates & Agency Settings, separated 4 dedicated role dashboards (`OwnerDashboardView`, `ManagerDashboardView`, `ReservationsDashboardView`, `FinanceDashboardView`), enforced 2-step Finance deposit confirmation gate + audited Manager Confirmation Override, and verified full automated test suite and live multi-role browser checks.
+- 2026-12-24 — Rebuilt the footer landscape as a rendered image with a slow plane crossing (off under `prefers-reduced-motion`) (`D-32`).
+- 2026-12-24 — Redesigned the 7 trek maps on branch `feat/trek-map-redesign` (`D-32`): shared engine, styles and data in `public/maps/shared/`, numbered stops, Location tab, Bhutan locator, phone layout. Styled the trek switcher above the Trekking page map (its `hub-trek-pill` class had no CSS). Stops checked against OpenStreetMap — Next: owner to confirm Labana La, Simkota Tsho and Genekha positions, and the Bhutan outline.

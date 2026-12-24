@@ -124,8 +124,18 @@ function startMockResendServer() {
   });
 }
 
-test('lib/db/schema.js validates Bhutan statutory settings patches & defines all 6 PostgreSQL tables', () => {
-  for (const tbl of ['site_settings', 'users', 'sessions', 'inquiries', 'email_logs', 'audit_logs']) {
+test('lib/db/schema.js validates Bhutan statutory settings patches & defines all 9 PostgreSQL tables', () => {
+  for (const tbl of [
+    'site_settings',
+    'users',
+    'sessions',
+    'inquiries',
+    'locations',
+    'hotels',
+    'guides',
+    'email_logs',
+    'audit_logs',
+  ]) {
     assert.ok(POSTGRES_SCHEMA_SQL.includes(`CREATE TABLE IF NOT EXISTS ${tbl}`), `Missing table ${tbl}`);
   }
 
@@ -476,17 +486,95 @@ test('4-Role RBAC, Owner Live Bhutan Rates (Dynamic SSR), Finance Deposit Gate, 
     assert.match(setCookie, /HttpOnly/i);
     const ownerCookie = setCookie.split(';')[0];
 
-    // 3. Owner has NO booking enquiries inbox (403), HAS Executive Analytics (200) & Settings (200)
+    // 3. Admin/Owner has full Triage Inbox (200), Partner Inventory CRUD (200/201), Executive Analytics (200) & Settings (200)
     const ownerInbox = await request('GET', '/api/admin/inquiries', { headers: { Cookie: ownerCookie } });
-    assert.equal(ownerInbox.status, 403, 'Owner must NOT access individual booking enquiries inbox');
+    assert.equal(ownerInbox.status, 200, 'Admin/Owner must access incoming triage & bookings inbox');
 
     const ownerAnalytics = await request('GET', '/api/admin/analytics?days=30', {
       headers: { Cookie: ownerCookie },
     });
     assert.equal(ownerAnalytics.status, 200);
-    assert.equal(ownerAnalytics.json.analytics.upcomingDepartures.length, 0);
+    assert.ok(Array.isArray(ownerAnalytics.json.analytics.upcomingDepartures));
     assert.ok(ownerAnalytics.json.teamPerformance);
     assert.ok(ownerAnalytics.json.financeSummary);
+
+    // Admin Partner Inventory CRUD (Locations, Hotels, Licensed Guides)
+    const invGet = await request('GET', '/api/admin/inventory', { headers: { Cookie: ownerCookie } });
+    assert.equal(invGet.status, 200);
+    assert.ok(invGet.json.inventory.locations.length >= 5);
+    assert.ok(invGet.json.inventory.hotels.length >= 5);
+    assert.ok(invGet.json.inventory.guides.length >= 4);
+
+    const addLoc = await request('POST', '/api/admin/inventory/locations', {
+      headers: { 'Content-Type': 'application/json', Cookie: ownerCookie },
+      body: JSON.stringify({
+        name: 'Haa Valley',
+        dzongkhag: 'Haa',
+        region: 'Western Bhutan',
+        altitudeM: 2670,
+        permitRequired: true,
+        nearestAccess: '2.5h drive from Paro via Chele La Pass (3,988m)',
+        bestSeason: 'Apr–Nov',
+        highlights: 'Lhakhang Karpo, Lhakhang Nagpo, Haa Summer Festival',
+      }),
+    });
+    assert.equal(addLoc.status, 201);
+    const createdLocId = addLoc.json.item.id;
+
+    const addHotel = await request('POST', '/api/admin/inventory/hotels', {
+      headers: { 'Content-Type': 'application/json', Cookie: ownerCookie },
+      body: JSON.stringify({
+        name: 'Risso Resort Haa',
+        locationId: createdLocId,
+        dzongkhag: 'Haa',
+        address: 'Upper Haa Valley',
+        category: 'boutique',
+        totalRooms: 14,
+        roomTypes: 'Valley View Timber Room',
+        mealPlan: 'AP',
+        contractedRateUsd: 145,
+        rackRateNu: 10500,
+        contactPerson: 'Dorji Wangchuk',
+        phone: '+975 17 556 789',
+        email: 'stay@rissohaa.bt',
+        dotCertified: true,
+        notes: 'Heated pinewood rooms overlooking Haa Chhu',
+      }),
+    });
+    assert.equal(addHotel.status, 201);
+    const createdHotelId = addHotel.json.item.id;
+
+    const addGuide = await request('POST', '/api/admin/inventory/guides', {
+      headers: { 'Content-Type': 'application/json', Cookie: ownerCookie },
+      body: JSON.stringify({
+        name: 'Jigme Thinley',
+        dotLicenceNumber: 'DoT-G-2022-0771',
+        specialty: 'Cultural & Heritage',
+        languages: 'English, French, Dzongkha',
+        baseLocation: 'Paro / Haa',
+        phone: '+975 17 908 112',
+        experienceYears: 5,
+        dailyRateUsd: 50,
+        availabilityStatus: 'available',
+      }),
+    });
+    assert.equal(addGuide.status, 201);
+    const createdGuideId = addGuide.json.item.id;
+
+    const patchHotel = await request('PATCH', `/api/admin/inventory/hotels/${createdHotelId}`, {
+      headers: { 'Content-Type': 'application/json', Cookie: ownerCookie },
+      body: JSON.stringify({ contractedRateUsd: 155 }),
+    });
+    assert.equal(patchHotel.status, 200);
+    assert.equal(patchHotel.json.item.contractedRateUsd, 155);
+
+    // Public partner hotels endpoint exposes Dzongkhag hotels for /plan-my-trip without leaking agency net rates
+    const pubHotelsRes = await request('GET', '/api/public/hotels');
+    assert.equal(pubHotelsRes.status, 200);
+    const paroPublicHotels = pubHotelsRes.json.hotels.filter((h) => h.dzongkhag === 'Paro');
+    assert.ok(paroPublicHotels.length >= 2, 'Paro should list multiple partner hotels on Request to Book');
+    assert.ok(pubHotelsRes.json.hotels.some((h) => h.id === createdHotelId && h.dzongkhag === 'Haa'));
+    assert.equal('contractedRateUsd' in pubHotelsRes.json.hotels[0], false, 'Public hotels API must not leak agency net rates');
 
     // Prevent disabling last active Owner
     const badDisableOwner = await request('PATCH', `/api/admin/users/${ownerLogin.json.user.id}`, {
@@ -577,7 +665,7 @@ test('4-Role RBAC, Owner Live Bhutan Rates (Dynamic SSR), Finance Deposit Gate, 
 
     // 6. Submit 2 public bookings -> automatic emails sent via mock Resend
     const bounds = getBookingDateBounds();
-    const submitBooking = (name, email, ip) =>
+    const submitBooking = (name, email, ip, preferredHotelIds = []) =>
       request('POST', '/api/inquiries', {
         headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': ip },
         body: JSON.stringify({
@@ -594,12 +682,16 @@ test('4-Role RBAC, Owner Live Bhutan Rates (Dynamic SSR), Finance Deposit Gate, 
           phoneCode: '+61',
           phoneNumber: '412345678',
           notes: 'Gluten-free meals',
+          preferredHotelIds,
           agreeTerms: true,
           website: '',
         }),
       });
 
-    const b1 = await submitBooking('Clara Bennett', 'clara@example.com', '198.51.100.51');
+    const b1 = await submitBooking('Clara Bennett', 'clara@example.com', '198.51.100.51', [
+      'htl_zhiwaling',
+      createdHotelId,
+    ]);
     const b2 = await submitBooking('Liam Patel', 'liam@example.com', '198.51.100.52');
     assert.equal(b1.status, 201);
     assert.equal(b2.status, 201);
@@ -628,22 +720,81 @@ test('4-Role RBAC, Owner Live Bhutan Rates (Dynamic SSR), Finance Deposit Gate, 
       await new Promise((r) => setTimeout(r, 40));
     }
 
-    // 7. Reservations #1 claims ref1 -> Reservations #2 can no longer access/claim ref1 (scalable 1 -> N seats!)
-    const claimRes = await request('POST', `/api/admin/inquiries/${ref1}/claim`, {
+    // 7. NEW TRIAGE FLOW: Newly submitted bookings stay in Admin Review first (hidden from Reservations until Admin forwards/assigns!)
+    const res1BeforeForward = await request('GET', '/api/admin/inquiries', { headers: { Cookie: res1Cookie } });
+    assert.equal(res1BeforeForward.status, 200);
+    assert.equal(
+      res1BeforeForward.json.inquiries.length,
+      0,
+      'Reservations must NOT see new client bookings before Admin reviews and forwards them'
+    );
+    const prematureClaim = await request('POST', `/api/admin/inquiries/${ref1}/claim`, {
       headers: { Cookie: res1Cookie },
     });
-    assert.equal(claimRes.status, 200);
-    assert.equal(claimRes.json.inquiry.assignedUserId, createRes1.json.user.id);
+    assert.equal(prematureClaim.status, 403, 'Reservations cannot claim a booking still pending Admin review');
+
+    // Admin sees both pending bookings in Admin Triage Queue (with guest's preferred hotels pre-selected!)
+    const adminTriageList = await request('GET', '/api/admin/inquiries', { headers: { Cookie: ownerCookie } });
+    assert.equal(adminTriageList.status, 200);
+    assert.equal(adminTriageList.json.counts.pendingAdmin, 2);
+    const triagedB1 = adminTriageList.json.inquiries.find((x) => x.reference === ref1);
+    assert.equal(triagedB1.preferredHotels.length, 2);
+    assert.deepEqual(triagedB1.triage.selectedHotelIds, ['htl_zhiwaling', createdHotelId]);
+
+    // Admin forwards ref1 by assigning directly to Reservations #1 with Hotel + Guide + Admin instructions
+    const forwardRef1 = await request('POST', `/api/admin/inquiries/${ref1}/forward`, {
+      headers: { 'Content-Type': 'application/json', Cookie: ownerCookie },
+      body: JSON.stringify({
+        assignedUserId: createRes1.json.user.id,
+        adminNotes: 'Confirm Haa & Paro rooms + gluten-free meal briefing with chef.',
+        selectedHotelIds: [createdHotelId],
+        selectedGuideId: createdGuideId,
+      }),
+    });
+    assert.equal(forwardRef1.status, 200);
+    assert.equal(forwardRef1.json.inquiry.triage.stage, 'forwarded');
+    assert.equal(forwardRef1.json.inquiry.assignedUserId, createRes1.json.user.id);
+    assert.deepEqual(forwardRef1.json.inquiry.triage.selectedHotelIds, [createdHotelId]);
+    assert.equal(forwardRef1.json.inquiry.triage.selectedGuideId, createdGuideId);
+
+    // Admin forwards ref2 to Shared Reservations Queue (unassigned so any Reservations officer can claim)
+    const forwardRef2 = await request('POST', `/api/admin/inquiries/${ref2}/forward`, {
+      headers: { 'Content-Type': 'application/json', Cookie: ownerCookie },
+      body: JSON.stringify({
+        assignedUserId: '',
+        adminNotes: 'Standard Druk Path Trek quote — available for Reservations queue.',
+      }),
+    });
+    assert.equal(forwardRef2.status, 200);
+    assert.equal(forwardRef2.json.inquiry.triage.stage, 'forwarded');
+    assert.equal(forwardRef2.json.inquiry.assignedUserId, '');
+
+    // Reservations #1 sees ref1 (assigned to them) + ref2 (forwarded shared queue); Reservations #2 sees ONLY ref2!
+    const res1AfterForward = await request('GET', '/api/admin/inquiries', { headers: { Cookie: res1Cookie } });
+    assert.equal(res1AfterForward.status, 200);
+    assert.equal(res1AfterForward.json.inquiries.some((x) => x.reference === ref1), true);
 
     const res2List = await request('GET', '/api/admin/inquiries', { headers: { Cookie: res2Cookie } });
     assert.equal(res2List.status, 200);
-    assert.equal(res2List.json.inquiries.some((x) => x.reference === ref1), false, 'Claimed lead hidden from other Reservations staff');
-    assert.equal(res2List.json.inquiries.some((x) => x.reference === ref2), true, 'Unassigned lead visible to Reservations #2');
+    assert.equal(res2List.json.inquiries.some((x) => x.reference === ref1), false, 'Assigned lead hidden from other Reservations staff');
+    assert.equal(res2List.json.inquiries.some((x) => x.reference === ref2), true, 'Forwarded unassigned lead visible to Reservations #2');
 
     const res2Steal = await request('POST', `/api/admin/inquiries/${ref1}/claim`, {
       headers: { Cookie: res2Cookie },
     });
     assert.equal(res2Steal.status, 409);
+
+    // Reservations can read partner inventory (200) for booking execution, but CANNOT add/edit/delete hotels (403)
+    assert.equal((await request('GET', '/api/admin/inventory', { headers: { Cookie: res1Cookie } })).status, 200);
+    assert.equal(
+      (
+        await request('POST', '/api/admin/inventory/hotels', {
+          headers: { 'Content-Type': 'application/json', Cookie: res1Cookie },
+          body: JSON.stringify({ name: 'Unauthorized Hotel', dzongkhag: 'Paro' }),
+        })
+      ).status,
+      403
+    );
 
     // RBAC checks for Reservations #1
     assert.equal((await request('GET', '/api/admin/users', { headers: { Cookie: res1Cookie } })).status, 403);

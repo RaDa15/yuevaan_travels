@@ -59,11 +59,13 @@ export default function BookingsWorkspace({
   siteConfig = site,
   inquiries,
   staffDirectory,
+  inventory = { locations: [], hotels: [], guides: [] },
   permissions,
   selectedRef,
   onSelectRef,
   localFallbackItems,
   onSaveBooking,
+  onForwardBooking,
   onClaimBooking,
   onToggleChecklist,
   onBulkStatus,
@@ -74,7 +76,7 @@ export default function BookingsWorkspace({
   loading,
 }) {
   const [viewMode, setViewMode] = useState('split'); // 'split' | 'table' | 'kanban'
-  const [queueFilter, setQueueFilter] = useState('all'); // 'all' | 'unassigned' | 'mine'
+  const [queueFilter, setQueueFilter] = useState('all'); // 'all' | 'pending_admin' | 'forwarded' | 'unassigned' | 'mine'
   const [statusFilter, setStatusFilter] = useState('all');
   const [typeFilter, setTypeFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -83,6 +85,9 @@ export default function BookingsWorkspace({
   const [bulkStatusValue, setBulkStatusValue] = useState('contacted');
 
   const [draftEdits, setDraftEdits] = useState({});
+  const [triageDrafts, setTriageDrafts] = useState({});
+  const [hotelValleyFilter, setHotelValleyFilter] = useState('all');
+  const [forwardingRef, setForwardingRef] = useState('');
   const [selectedTemplateId, setSelectedTemplateId] = useState('initial-quote');
   const [savingMeta, setSavingMeta] = useState(false);
   const [claimingRef, setClaimingRef] = useState('');
@@ -92,6 +97,7 @@ export default function BookingsWorkspace({
 
   const canWriteBooking = permissions.includes('bookings:write');
   const canAssign = permissions.includes('bookings:assign');
+  const canTriage = permissions.includes('bookings:triage');
   const canClaim = permissions.includes('bookings:claim');
   const canOverrideConfirm = permissions.includes('bookings:confirm_override');
   const canWriteChecklist = permissions.includes('checklist:write');
@@ -101,6 +107,41 @@ export default function BookingsWorkspace({
   const canDelete = permissions.includes('bookings:assign');
 
   const fees = siteConfig?.fees || site.fees;
+  const activeHotels = useMemo(
+    () => (inventory?.hotels || []).filter((h) => h.active !== false),
+    [inventory]
+  );
+  const hotelValleys = useMemo(
+    () => Array.from(new Set(activeHotels.map((h) => h.dzongkhag).filter(Boolean))).sort(),
+    [activeHotels]
+  );
+  const visiblePickerHotels = useMemo(
+    () =>
+      hotelValleyFilter === 'all'
+        ? activeHotels
+        : activeHotels.filter((h) => h.dzongkhag === hotelValleyFilter),
+    [activeHotels, hotelValleyFilter]
+  );
+  const activeGuides = useMemo(
+    () => (inventory?.guides || []).filter((g) => g.active !== false),
+    [inventory]
+  );
+  const stageCounts = useMemo(
+    () => ({
+      pendingAdmin: inquiries.filter((i) => i.triage?.stage !== 'forwarded' && i.status !== 'archived').length,
+      forwardedUnassigned: inquiries.filter(
+        (i) => i.triage?.stage === 'forwarded' && !i.assignedUserId && i.status !== 'archived'
+      ).length,
+      mineCount: inquiries.filter((i) => i.assignedUserId === currentUser?.id && i.status !== 'archived').length,
+      forwardedTotal: inquiries.filter((i) => i.triage?.stage === 'forwarded' && i.status !== 'archived').length,
+      confirmed: inquiries.filter((i) => i.status === 'confirmed').length,
+    }),
+    [currentUser?.id, inquiries]
+  );
+  const reservationStaff = useMemo(
+    () => (staffDirectory || []).filter((s) => s.role === 'reservation' || s.role === 'manager'),
+    [staffDirectory]
+  );
 
   const staffMap = useMemo(
     () => new Map((staffDirectory || []).map((s) => [s.id, s])),
@@ -110,7 +151,9 @@ export default function BookingsWorkspace({
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const list = inquiries.filter((item) => {
-      if (queueFilter === 'unassigned' && item.assignedUserId) return false;
+      if (queueFilter === 'pending_admin' && item.triage?.stage === 'forwarded') return false;
+      if (queueFilter === 'forwarded' && item.triage?.stage !== 'forwarded') return false;
+      if (queueFilter === 'unassigned' && (item.assignedUserId || item.triage?.stage !== 'forwarded')) return false;
       if (queueFilter === 'mine' && item.assignedUserId !== currentUser?.id) return false;
       if (statusFilter !== 'all' && item.status !== statusFilter) return false;
       if (typeFilter !== 'all' && item.type !== typeFilter) return false;
@@ -186,16 +229,94 @@ export default function BookingsWorkspace({
     }));
   };
 
+  const getTriageDraft = (item) => {
+    if (!item) {
+      return {
+        assignedUserId: '',
+        adminNotes: '',
+        selectedHotelIds: [],
+        selectedGuideId: '',
+      };
+    }
+    const existing = triageDrafts[item.reference];
+    if (existing) return existing;
+    return {
+      assignedUserId: item.assignedUserId || '',
+      adminNotes: item.triage?.adminNotes || '',
+      selectedHotelIds: Array.isArray(item.triage?.selectedHotelIds)
+        ? item.triage.selectedHotelIds
+        : [],
+      selectedGuideId: item.triage?.selectedGuideId || '',
+    };
+  };
+
+  const updateTriageDraft = (item, patch) => {
+    if (!item) return;
+    setTriageDrafts((prev) => {
+      const base = prev[item.reference] || getTriageDraft(item);
+      return {
+        ...prev,
+        [item.reference]: { ...base, ...patch },
+      };
+    });
+  };
+
+  const toggleTriageHotel = (item, hotelId) => {
+    const cur = getTriageDraft(item);
+    const exists = cur.selectedHotelIds.includes(hotelId);
+    const nextIds = exists
+      ? cur.selectedHotelIds.filter((id) => id !== hotelId)
+      : [...cur.selectedHotelIds, hotelId];
+    updateTriageDraft(item, { selectedHotelIds: nextIds });
+  };
+
+  const appendPresetNote = (item, snippet) => {
+    const cur = getTriageDraft(item);
+    const trimmed = String(cur.adminNotes || '').trim();
+    const nextNotes = trimmed ? `${trimmed}\n• ${snippet}` : `• ${snippet}`;
+    updateTriageDraft(item, { adminNotes: nextNotes });
+  };
+
+  const handleForwardSubmit = async (e) => {
+    e.preventDefault();
+    if (!selectedItem || !canTriage || !onForwardBooking) return;
+    const tDraft = getTriageDraft(selectedItem);
+    setForwardingRef(selectedItem.reference);
+    try {
+      const ok = await onForwardBooking(selectedItem.reference, {
+        assignedUserId: tDraft.assignedUserId || '',
+        adminNotes: tDraft.adminNotes,
+        selectedHotelIds: tDraft.selectedHotelIds,
+        selectedGuideId: tDraft.selectedGuideId,
+      });
+      if (ok) {
+        setTriageDrafts((prev) => {
+          const next = { ...prev };
+          delete next[selectedItem.reference];
+          return next;
+        });
+      }
+    } finally {
+      setForwardingRef('');
+    }
+  };
+
   const handleSaveMeta = async (e) => {
     e.preventDefault();
     if (!selectedItem || !canWriteBooking) return;
     setSavingMeta(true);
     try {
+      const tDraft = getTriageDraft(selectedItem);
       const payload = {
         status: draftStatus,
         internalNotes: draftNotes,
         quoteOverride: {
           finalQuotedUsd: draftQuoted === '' ? null : Number(draftQuoted),
+        },
+        triage: {
+          selectedHotelIds: tDraft.selectedHotelIds,
+          selectedGuideId: tDraft.selectedGuideId,
+          ...(canTriage ? { adminNotes: tDraft.adminNotes } : {}),
         },
       };
       if (canAssign) {
@@ -212,6 +333,11 @@ export default function BookingsWorkspace({
       const ok = await onSaveBooking(selectedItem.reference, payload);
       if (ok) {
         setDraftEdits((prev) => {
+          const next = { ...prev };
+          delete next[selectedItem.reference];
+          return next;
+        });
+        setTriageDrafts((prev) => {
           const next = { ...prev };
           delete next[selectedItem.reference];
           return next;
@@ -359,16 +485,294 @@ export default function BookingsWorkspace({
     const checklistProg = getChecklistProgress(selectedItem.checklist);
     const isVerified = Boolean(selectedItem.payment?.depositVerified);
     const assignedStaff = selectedItem.assignedUserId ? staffMap.get(selectedItem.assignedUserId) : null;
+    const isPendingAdmin = selectedItem.triage?.stage !== 'forwarded';
+    const isConfirmed = selectedItem.status === 'confirmed';
+    const tDraft = getTriageDraft(selectedItem);
+    const selectedHotelObjects = activeHotels.filter((h) =>
+      tDraft.selectedHotelIds.includes(h.id)
+    );
+    const selectedHotelsNightlySum = selectedHotelObjects.reduce(
+      (sum, h) => sum + Number(h.contractedRateUsd || 0),
+      0
+    );
+    const selectedGuideObj = activeGuides.find((g) => g.id === tDraft.selectedGuideId) || null;
     const tryingUnverifiedConfirm =
       draftStatus === 'confirmed' && selectedItem.status !== 'confirmed' && !isVerified;
 
     return (
       <div className={styles.inspectorContent}>
-        {!selectedItem.assignedUserId && canClaim ? (
+        <div className={styles.lifecycleStepper} aria-label="Booking Lifecycle Progress">
+          <div
+            className={`${styles.lifecycleStep} ${
+              !isPendingAdmin ? styles.lifecycleStepDone : styles.lifecycleStepCurrent
+            }`}
+          >
+            <span className={styles.lifecycleDot}>{!isPendingAdmin ? '✓' : '1'}</span>
+            <div className={styles.lifecycleCopy}>
+              <strong>Admin Review</strong>
+              <span>{!isPendingAdmin ? 'Forwarded' : 'Pending Check'}</span>
+            </div>
+          </div>
+
+          <div
+            className={`${styles.lifecycleStep} ${
+              assignedStaff
+                ? styles.lifecycleStepDone
+                : !isPendingAdmin
+                  ? styles.lifecycleStepCurrent
+                  : ''
+            }`}
+          >
+            <span className={styles.lifecycleDot}>{assignedStaff ? '✓' : '2'}</span>
+            <div className={styles.lifecycleCopy}>
+              <strong>Reservations</strong>
+              <span>
+                {assignedStaff
+                  ? assignedStaff.name
+                  : !isPendingAdmin
+                    ? 'Shared Queue'
+                    : 'Awaiting Forward'}
+              </span>
+            </div>
+          </div>
+
+          <div
+            className={`${styles.lifecycleStep} ${
+              isVerified
+                ? styles.lifecycleStepDone
+                : !isPendingAdmin && assignedStaff && !isConfirmed
+                  ? styles.lifecycleStepCurrent
+                  : ''
+            }`}
+          >
+            <span className={styles.lifecycleDot}>{isVerified ? '✓' : '3'}</span>
+            <div className={styles.lifecycleCopy}>
+              <strong>Deposit</strong>
+              <span>{isVerified ? 'Finance Verified' : 'Awaiting Wire'}</span>
+            </div>
+          </div>
+
+          <div
+            className={`${styles.lifecycleStep} ${isConfirmed ? styles.lifecycleStepDone : ''}`}
+          >
+            <span className={styles.lifecycleDot}>{isConfirmed ? '✓' : '4'}</span>
+            <div className={styles.lifecycleCopy}>
+              <strong>Trip Status</strong>
+              <span>{isConfirmed ? 'Confirmed' : selectedItem.status}</span>
+            </div>
+          </div>
+        </div>
+
+        {isPendingAdmin && canTriage ? (
+          <form onSubmit={handleForwardSubmit} className={styles.triageBox}>
+            <div className={styles.triageHead}>
+              <div className={styles.triageTitleRow}>
+                <Icon name="shieldCheck" size={18} />
+                <strong>Admin Review &amp; Forward to Reservations</strong>
+              </div>
+              <span className={`${styles.badge} ${styles.badgePendingAdmin}`}>
+                Step 1 · Pending Admin Review
+              </span>
+            </div>
+            <p className={styles.triageDesc}>
+              Verify the client&apos;s itinerary, dates, and party below. Pre-select partner hotels and a licensed guide, add booking instructions, and assign one Reservations officer or forward to the shared Reservations queue.
+            </p>
+
+            <div className={styles.workflowTwoCol}>
+              <div>
+                <label htmlFor="triageAssignSelect" className="rtb-field-label">
+                  Forward To (Reservations Routing)
+                </label>
+                <select
+                  id="triageAssignSelect"
+                  value={tDraft.assignedUserId}
+                  onChange={(e) =>
+                    updateTriageDraft(selectedItem, { assignedUserId: e.target.value })
+                  }
+                  className="rtb-select"
+                >
+                  <option value="">Shared Reservations Queue (Any officer can claim)</option>
+                  {reservationStaff.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      Assign to {s.name} ({s.roleLabel})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="triageGuideSelect" className="rtb-field-label">
+                  Recommended Licensed Guide (optional)
+                </label>
+                <select
+                  id="triageGuideSelect"
+                  value={tDraft.selectedGuideId}
+                  onChange={(e) =>
+                    updateTriageDraft(selectedItem, { selectedGuideId: e.target.value })
+                  }
+                  className="rtb-select"
+                >
+                  <option value="">Select guide later…</option>
+                  {activeGuides.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.name} · {g.specialty} ({formatUSD(g.dailyRateUsd)}/day)
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {selectedGuideObj ? (
+              <div className={styles.guidePreviewCard}>
+                <div>
+                  <strong>{selectedGuideObj.name}</strong> ·{' '}
+                  <span className={styles.refCode}>{selectedGuideObj.dotLicenceNumber}</span>
+                  <div className={styles.cellSub}>
+                    {selectedGuideObj.languages} · {selectedGuideObj.phone || 'No phone listed'}
+                  </div>
+                </div>
+                <span
+                  className={`${styles.badge} ${
+                    selectedGuideObj.availabilityStatus === 'available'
+                      ? styles.badgeStatusConfirmed
+                      : styles.badgePendingAdmin
+                  }`}
+                >
+                  {selectedGuideObj.availabilityStatus === 'available'
+                    ? 'Available'
+                    : 'Check Schedule'}
+                </span>
+              </div>
+            ) : null}
+
+            {activeHotels.length > 0 ? (
+              <div>
+                <span className="rtb-field-label">
+                  Recommended Partner Hotels ({tDraft.selectedHotelIds.length} selected)
+                </span>
+                {hotelValleys.length > 1 ? (
+                  <div className={styles.valleyMiniTabs} role="group" aria-label="Filter hotels by valley">
+                    {['all', ...hotelValleys].map((v) => (
+                      <button
+                        key={v}
+                        type="button"
+                        onClick={() => setHotelValleyFilter(v)}
+                        className={`${styles.pillBtn}${hotelValleyFilter === v ? ` ${styles.pillBtnActive}` : ''}`}
+                      >
+                        {v === 'all' ? 'All Valleys' : v}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+
+                <div className={styles.hotelCheckGrid}>
+                  {visiblePickerHotels.map((h) => {
+                    const checked = tDraft.selectedHotelIds.includes(h.id);
+                    const chkId = `triage-htl-${selectedItem.reference}-${h.id}`;
+                    return (
+                      <label
+                        key={h.id}
+                        htmlFor={chkId}
+                        className={`${styles.hotelPickChip}${checked ? ` ${styles.hotelPickChipActive}` : ''}`}
+                      >
+                        <input
+                          id={chkId}
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleTriageHotel(selectedItem, h.id)}
+                        />
+                        <span className={styles.hotelPickMeta}>
+                          <strong>{h.name}</strong>
+                          <span>
+                            {h.dzongkhag} · {h.mealPlan} · {formatUSD(h.contractedRateUsd)}/nt
+                          </span>
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+
+                {selectedHotelObjects.length > 0 ? (
+                  <div className={styles.selectedSummaryBar}>
+                    <div className={styles.selectedPillsWrap}>
+                      {selectedHotelObjects.map((h) => (
+                        <span key={h.id} className={styles.selectedPill}>
+                          <span>
+                            {h.name} ({h.dzongkhag})
+                          </span>
+                          <button
+                            type="button"
+                            aria-label={`Remove ${h.name}`}
+                            onClick={() => toggleTriageHotel(selectedItem, h.id)}
+                            className={styles.selectedPillRemove}
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                    <strong>Nightly sum: {formatUSD(selectedHotelsNightlySum)}</strong>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
+            <div>
+              <label htmlFor="triageAdminNotes" className="rtb-field-label">
+                Admin Instructions for Reservations
+              </label>
+              <textarea
+                id="triageAdminNotes"
+                rows={2}
+                value={tDraft.adminNotes}
+                onChange={(e) => updateTriageDraft(selectedItem, { adminNotes: e.target.value })}
+                placeholder="e.g. Confirm river-view suite at Punakha, arrange vegetarian meals & PBH window seats…"
+                className="rtb-textarea"
+              />
+              <div className={styles.presetRow}>
+                {[
+                  'Confirm valley-view rooms & twin/double bed split',
+                  'Brief hotel chefs on guest dietary notes',
+                  'Request Drukair mountain-side window seats',
+                  'Submit restricted-area route permit early',
+                ].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => appendPresetNote(selectedItem, preset)}
+                    className={styles.presetChip}
+                  >
+                    <Icon name="plus" size={12} />
+                    <span>{preset}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className={styles.workflowActions}>
+              <button
+                type="submit"
+                disabled={forwardingRef === selectedItem.reference}
+                className={`btn btn-primary ${styles.actionBtn}`}
+              >
+                <Icon name="send" size={14} />
+                <span>
+                  {forwardingRef === selectedItem.reference
+                    ? 'Forwarding…'
+                    : tDraft.assignedUserId
+                      ? 'Assign & Forward to Reservations →'
+                      : 'Forward to Reservations Queue →'}
+                </span>
+              </button>
+            </div>
+          </form>
+        ) : null}
+
+        {!isPendingAdmin && !selectedItem.assignedUserId && canClaim ? (
           <div className={styles.claimBar}>
             <div>
-              <strong>Unassigned Lead</strong>
-              <span>Claim this request to lock it into your personal Reservations queue.</span>
+              <strong>Forwarded by Admin — Ready to Claim</strong>
+              <span>Claim this approved client request to lock it into your personal Reservations desk.</span>
             </div>
             <button
               type="button"
@@ -501,6 +905,183 @@ export default function BookingsWorkspace({
 
         <span className={styles.detailLabel}>Guest Message / Notes</span>
         <div className={styles.notesBox}>{selectedItem.notes || 'No additional notes provided.'}</div>
+
+        {Array.isArray(selectedItem.preferredHotels) && selectedItem.preferredHotels.length > 0 ? (
+          <div>
+            <span className={styles.detailLabel}>Guest Preferred Hotels (Requested on Booking Form)</span>
+            <div className={styles.notesBox}>
+              {selectedItem.preferredHotels.map((h) => `${h.name} (${h.dzongkhag})`).join(' · ')}
+            </div>
+          </div>
+        ) : null}
+
+        {selectedItem.customItinerary?.stops?.length > 0 ? (
+          <div className={styles.logisticsCard}>
+            <div className={styles.sdfCardHead}>
+              <strong>
+                Custom Tour Itinerary ({selectedItem.customItinerary.totalDays || selectedItem.customItinerary.totalNights + 1}D / {selectedItem.customItinerary.totalNights}N)
+              </strong>
+              <span className={`${styles.badge} ${styles.badgePendingAdmin}`}>
+                Quote by CEO / Team
+              </span>
+            </div>
+            <div className={styles.notesBox}>
+              {selectedItem.customItinerary.stops.map((st, idx) => (
+                <div key={`${st.dzongkhag}-${idx}`}>
+                  <strong>
+                    {idx + 1}. {st.name || st.dzongkhag} ({st.dzongkhag}) — {st.nights}N
+                  </strong>{' '}
+                  ({formatDisplayDate(st.startDate)} → {formatDisplayDate(st.endDate)})
+                  {st.permitRequired ? ' · Permit required' : ''}
+                  {Array.isArray(st.hotels) && st.hotels.length > 0
+                    ? ` · Hotels: ${st.hotels.map((h) => h.name).join(', ')}`
+                    : ''}
+                </div>
+              ))}
+              {selectedItem.customItinerary.preferredGuideName || selectedItem.customItinerary.guideStyle ? (
+                <div>
+                  <strong>Guide preference:</strong>{' '}
+                  {selectedItem.customItinerary.preferredGuideName || selectedItem.customItinerary.guideStyle}
+                  {selectedItem.customItinerary.preferredGuideName && selectedItem.customItinerary.guideStyle
+                    ? ` (${selectedItem.customItinerary.guideStyle})`
+                    : ''}
+                </div>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+
+        {!isPendingAdmin ? (
+          <div className={styles.logisticsCard}>
+            <div className={styles.sdfCardHead}>
+              <strong>Forwarded Trip Logistics &amp; Partner Allocation</strong>
+              <span className={`${styles.badge} ${styles.badgeForwarded}`}>
+                {selectedItem.triage?.forwardedBy
+                  ? `Forwarded by ${selectedItem.triage.forwardedBy}`
+                  : 'Forwarded to Reservations'}
+              </span>
+            </div>
+
+            {selectedItem.triage?.adminNotes ? (
+              <div>
+                <span className={styles.detailLabel}>Admin Instructions</span>
+                <div className={styles.adminNoteCallout}>{selectedItem.triage.adminNotes}</div>
+              </div>
+            ) : null}
+
+            {canWriteBooking ? (
+              <>
+                <div>
+                  <label htmlFor="resGuideSelect" className="rtb-field-label">
+                    Assigned Licensed Bhutanese Guide
+                  </label>
+                  <select
+                    id="resGuideSelect"
+                    value={tDraft.selectedGuideId}
+                    onChange={(e) =>
+                      updateTriageDraft(selectedItem, { selectedGuideId: e.target.value })
+                    }
+                    className="rtb-select"
+                  >
+                    <option value="">Unassigned — Select licensed guide…</option>
+                    {activeGuides.map((g) => (
+                      <option key={g.id} value={g.id}>
+                        {g.name} ({g.dotLicenceNumber}) · {g.specialty} · {g.phone || 'No phone'}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {selectedGuideObj ? (
+                  <div className={styles.guidePreviewCard}>
+                    <div>
+                      <strong>{selectedGuideObj.name}</strong> ·{' '}
+                      <span className={styles.refCode}>{selectedGuideObj.dotLicenceNumber}</span>
+                      <div className={styles.cellSub}>
+                        {selectedGuideObj.languages} · {selectedGuideObj.phone || 'No phone listed'}
+                      </div>
+                    </div>
+                    <span className={`${styles.badge} ${styles.badgeStatusConfirmed}`}>
+                      {formatUSD(selectedGuideObj.dailyRateUsd)}/day
+                    </span>
+                  </div>
+                ) : null}
+
+                {activeHotels.length > 0 ? (
+                  <div>
+                    <span className="rtb-field-label">
+                      Allocated Partner Hotels ({tDraft.selectedHotelIds.length} selected — click Save Changes below to persist)
+                    </span>
+                    {hotelValleys.length > 1 ? (
+                      <div className={styles.valleyMiniTabs} role="group" aria-label="Filter allocated hotels by valley">
+                        {['all', ...hotelValleys].map((v) => (
+                          <button
+                            key={v}
+                            type="button"
+                            onClick={() => setHotelValleyFilter(v)}
+                            className={`${styles.pillBtn}${hotelValleyFilter === v ? ` ${styles.pillBtnActive}` : ''}`}
+                          >
+                            {v === 'all' ? 'All Valleys' : v}
+                          </button>
+                        ))}
+                      </div>
+                    ) : null}
+
+                    <div className={styles.hotelCheckGrid}>
+                      {visiblePickerHotels.map((h) => {
+                        const checked = tDraft.selectedHotelIds.includes(h.id);
+                        const chkId = `res-htl-${selectedItem.reference}-${h.id}`;
+                        return (
+                          <label
+                            key={h.id}
+                            htmlFor={chkId}
+                            className={`${styles.hotelPickChip}${checked ? ` ${styles.hotelPickChipActive}` : ''}`}
+                          >
+                            <input
+                              id={chkId}
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleTriageHotel(selectedItem, h.id)}
+                            />
+                            <span className={styles.hotelPickMeta}>
+                              <strong>{h.name}</strong>
+                              <span>
+                                {h.dzongkhag} · {h.mealPlan} · {formatUSD(h.contractedRateUsd)}/nt
+                              </span>
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+
+                    {selectedHotelObjects.length > 0 ? (
+                      <div className={styles.selectedSummaryBar}>
+                        <div className={styles.selectedPillsWrap}>
+                          {selectedHotelObjects.map((h) => (
+                            <span key={h.id} className={styles.selectedPill}>
+                              <span>
+                                {h.name} ({h.dzongkhag})
+                              </span>
+                              <button
+                                type="button"
+                                aria-label={`Remove ${h.name}`}
+                                onClick={() => toggleTriageHotel(selectedItem, h.id)}
+                                className={styles.selectedPillRemove}
+                              >
+                                ×
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                        <strong>Nightly sum: {formatUSD(selectedHotelsNightlySum)}</strong>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+              </>
+            ) : null}
+          </div>
+        ) : null}
 
         {selectedItem.type === 'booking' && breakdown ? (
           <div className={styles.sdfCard}>
@@ -893,11 +1474,104 @@ export default function BookingsWorkspace({
         </div>
       </div>
 
+      <section className={styles.stageSummaryStrip} aria-label="Booking Queue Summary">
+        {canTriage ? (
+          <button
+            type="button"
+            onClick={() => {
+              setQueueFilter(queueFilter === 'pending_admin' ? 'all' : 'pending_admin');
+              setStatusFilter('all');
+            }}
+            className={`${styles.stageSummaryCard}${queueFilter === 'pending_admin' ? ` ${styles.stageSummaryCardActive}` : ''}`}
+          >
+            <div className={styles.stageSummaryTop}>
+              <span className={styles.stageSummaryLabel}>1 · Pending Admin</span>
+              <span
+                className={`${styles.deltaPill} ${
+                  stageCounts.pendingAdmin > 0 ? styles.deltaWarn : styles.deltaUp
+                }`}
+              >
+                {stageCounts.pendingAdmin > 0 ? 'Review' : 'Clear'}
+              </span>
+            </div>
+            <span className={styles.stageSummaryVal}>{stageCounts.pendingAdmin}</span>
+            <span className={styles.stageSummaryHint}>New website requests to review</span>
+          </button>
+        ) : null}
+
+        <button
+          type="button"
+          onClick={() => {
+            setQueueFilter(queueFilter === 'unassigned' ? 'all' : 'unassigned');
+            setStatusFilter('all');
+          }}
+          className={`${styles.stageSummaryCard}${queueFilter === 'unassigned' ? ` ${styles.stageSummaryCardActive}` : ''}`}
+        >
+          <div className={styles.stageSummaryTop}>
+            <span className={styles.stageSummaryLabel}>
+              {canTriage ? '2 · Forwarded Queue' : 'Shared Queue'}
+            </span>
+            <span className={`${styles.deltaPill} ${styles.deltaDown}`}>Unassigned</span>
+          </div>
+          <span className={styles.stageSummaryVal}>{stageCounts.forwardedUnassigned}</span>
+          <span className={styles.stageSummaryHint}>Approved &amp; ready to claim</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            const target = canTriage ? 'forwarded' : 'mine';
+            setQueueFilter(queueFilter === target ? 'all' : target);
+            setStatusFilter('all');
+          }}
+          className={`${styles.stageSummaryCard}${
+            queueFilter === (canTriage ? 'forwarded' : 'mine') ? ` ${styles.stageSummaryCardActive}` : ''
+          }`}
+        >
+          <div className={styles.stageSummaryTop}>
+            <span className={styles.stageSummaryLabel}>
+              {canTriage ? '3 · Active in Reservations' : 'My Active Desk'}
+            </span>
+            <span className={`${styles.deltaPill} ${styles.deltaUp}`}>In Progress</span>
+          </div>
+          <span className={styles.stageSummaryVal}>
+            {canTriage ? stageCounts.forwardedTotal : stageCounts.mineCount}
+          </span>
+          <span className={styles.stageSummaryHint}>
+            {canTriage ? 'Total forwarded to Reservations' : 'Assigned to your desk'}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setQueueFilter('all');
+            setStatusFilter(statusFilter === 'confirmed' ? 'all' : 'confirmed');
+          }}
+          className={`${styles.stageSummaryCard}${statusFilter === 'confirmed' ? ` ${styles.stageSummaryCardActive}` : ''}`}
+        >
+          <div className={styles.stageSummaryTop}>
+            <span className={styles.stageSummaryLabel}>
+              {canTriage ? '4 · Confirmed Trips' : 'Confirmed Trips'}
+            </span>
+            <span className={`${styles.deltaPill} ${styles.deltaUp}`}>Deposit ✓</span>
+          </div>
+          <span className={styles.stageSummaryVal}>{stageCounts.confirmed}</span>
+          <span className={styles.stageSummaryHint}>Ready for Bhutan arrival</span>
+        </button>
+      </section>
+
       <div className={styles.filterBar}>
         <div className={styles.filterGroup} role="group" aria-label="Filter by assignment">
           {[
             { value: 'all', label: 'All Visible' },
-            { value: 'unassigned', label: 'Unassigned' },
+            ...(canTriage
+              ? [
+                  { value: 'pending_admin', label: 'Pending Admin Review' },
+                  { value: 'forwarded', label: 'Forwarded' },
+                ]
+              : []),
+            { value: 'unassigned', label: 'Unassigned Queue' },
             { value: 'mine', label: 'My Bookings' },
           ].map((opt) => (
             <button
@@ -1196,8 +1870,14 @@ export default function BookingsWorkspace({
                     <div className={styles.rowTop}>
                       <span className={styles.refCode}>{item.reference}</span>
                       <div className={styles.badges}>
-                        {!item.assignedUserId ? (
-                          <span className={`${styles.badge} ${styles.badgeStatusNew}`}>Unassigned</span>
+                        {item.triage?.stage !== 'forwarded' ? (
+                          <span className={`${styles.badge} ${styles.badgePendingAdmin}`}>
+                            Pending Admin
+                          </span>
+                        ) : !item.assignedUserId ? (
+                          <span className={`${styles.badge} ${styles.badgeForwarded}`}>
+                            Forwarded Queue
+                          </span>
                         ) : null}
                         <span className={`${styles.badge} ${statusBadgeClass(item.status)}`}>
                           {item.status}

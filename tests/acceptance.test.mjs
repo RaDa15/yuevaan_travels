@@ -223,17 +223,19 @@ test('Dynamic SSR HTML, SEO, Accessibility, Faststart MP4s, 48 Legacy 301s & Web
     assert.ok(wIdx > 0 && dIdx > 0 && aIdx > 0 && tIdx > 0);
     assert.equal(homeHtml.includes("Royal Manas Wilderness &amp; Tiger's Nest"), false);
     assert.match(homeHtml, /alt="Yuevaan Bhutan Travels"/);
-    assert.match(homeHtml, /href="\/plan-my-trip"[^>]*>Plan Your Custom Journey/);
+    assert.match(homeHtml, /href="\/custom-tour"[^>]*>Plan a Custom Trip/);
     assert.equal(homeHtml.includes('discover-bhutan_full-film_1080p'), false);
     assert.equal(homeHtml.includes('Discover-Bhutan%20Full-Film'), false);
-    assert.ok(homeHtml.includes('/videos/Bhutan-Home-Film%20No-Text%204K.mp4'));
+    assert.ok(homeHtml.includes('/videos/Bhutan-Home-Film-v2-HD.mp4'));
 
     // Faststart MP4 layout check
     const requiredFaststartVideos = [
-      'bhutan-home-film-web.mp4',
-      'discover-bhutan-film-web.mp4',
+      'Bhutan-Home-Film-v2-HD.mp4',
+      'yuevaan-preloader.mp4',
     ];
     const optionalLocalMasters = [
+      'bhutan-home-film-web.mp4',
+      'discover-bhutan-film-web.mp4',
       'Bhutan-Home-Film No-Text 4K.mp4',
       'Discover-Bhutan Full-Film 1080P District-Map.mp4',
     ];
@@ -442,4 +444,31 @@ test('AC-05 & §5 Accessibility contracts: reduced-motion, form labels, tabs, he
   assert.match(drawerSrc, /role="dialog"/);
   assert.match(drawerSrc, /aria-modal="true"/);
   assert.match(drawerSrc, /Escape/);
+});
+
+test('Shared 3D trekking maps integrity: all 7 HTML shells, shared assets, and trek IDs', () => {
+  const mapsDir = path.join(publicDir, 'maps');
+  const sharedDir = path.join(mapsDir, 'shared');
+  for (const asset of ['trek-map.css', 'trek-map.js', 'treks-data.js']) {
+    assert.ok(fs.existsSync(path.join(sharedDir, asset)), `Missing shared map asset: ${asset}`);
+  }
+
+  for (const t of treks) {
+    const filePath = path.join(publicDir, t.file.replace(/^\/+/, ''));
+    assert.ok(fs.existsSync(filePath), `Missing map HTML: ${t.file}`);
+    const html = fs.readFileSync(filePath, 'utf8');
+    assert.match(html, /shared\/trek-map\.css\?v=/);
+    assert.match(html, /shared\/treks-data\.js\?v=/);
+    assert.match(html, /shared\/trek-map\.js\?v=/);
+  }
+
+  const treksDataSrc = fs.readFileSync(path.join(sharedDir, 'treks-data.js'), 'utf8');
+  for (const t of treks) {
+    if (t.hubId) {
+      assert.ok(
+        treksDataSrc.includes(`"${t.hubId}"`) || treksDataSrc.includes(`'${t.hubId}'`),
+        `Expected hubId "${t.hubId}" in shared/treks-data.js`
+      );
+    }
+  }
 });

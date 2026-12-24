@@ -12,11 +12,11 @@ export default function SiteHeader({ hamburgerRef, drawerOpen, onOpenDrawer }) {
   const [dismissedMenu, setDismissedMenu] = useState(null);
 
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 20);
+    const onScroll = () => setScrolled(window.scrollY > 24);
     onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
-  }, []);
+  }, [pathname]);
 
   useEffect(() => {
     const onKeyDown = (e) => {
@@ -59,9 +59,16 @@ export default function SiteHeader({ hamburgerRef, drawerOpen, onOpenDrawer }) {
   const isExperiences = pathname.startsWith('/experiences');
   const isTours = pathname.startsWith('/tours');
   const isGuide = pathname.startsWith('/travel-guide');
+  const hasHeroBackdrop = pathname === '/' || pathname.startsWith('/packages/');
+
+  const headerClassName = [
+    'site-header',
+    hasHeroBackdrop ? 'site-header--hero' : 'site-header--light',
+    scrolled ? 'scrolled' : 'at-top',
+  ].join(' ');
 
   return (
-    <header className={`site-header${scrolled ? ' scrolled' : ''}`} id="top">
+    <header className={headerClassName} id="top">
       <div className="nav-container">
         <Link
           href="/"
@@ -215,8 +222,8 @@ export default function SiteHeader({ hamburgerRef, drawerOpen, onOpenDrawer }) {
         </nav>
 
         <div className="nav-actions">
-          <Link href="/plan-my-trip" className="btn-nav-cta">
-            Plan my trip
+          <Link href="/custom-tour" className="btn-nav-cta">
+            Plan a Custom Trip
           </Link>
           <button
             ref={hamburgerRef}

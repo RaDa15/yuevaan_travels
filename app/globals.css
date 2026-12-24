@@ -129,7 +129,7 @@ button {
 .section {
   padding-top: 80px;
   padding-bottom: 80px;
-  border-bottom: 1px solid var(--color-border);
+  border-bottom: none;
 }
 
 @media (min-width: 1024px) {
@@ -294,16 +294,84 @@ button {
   position: sticky;
   top: 0;
   z-index: 1000;
-  background-color: var(--color-base);
-  border-bottom: 1px solid var(--color-border);
-  transition: background-color 0.2s ease, box-shadow 0.2s ease;
+  background-color: transparent;
+  background-image: none;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  box-shadow: none;
+  transition: background-color 0.28s cubic-bezier(0.16, 1, 0.3, 1),
+              border-color 0.28s ease,
+              box-shadow 0.28s ease,
+              -webkit-backdrop-filter 0.28s ease,
+              backdrop-filter 0.28s ease;
+}
+
+.site-header--hero {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  width: 100%;
+}
+
+.site-header--hero.at-top,
+.site-header--light.at-top {
+  background-color: transparent;
+  background-image: none;
+  border-color: transparent;
+  border-bottom-color: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 .site-header.scrolled {
-  background-color: rgba(250, 248, 245, 0.98);
-  -webkit-backdrop-filter: blur(14px);
-  backdrop-filter: blur(14px);
-  box-shadow: 0 4px 20px rgba(15, 23, 42, 0.06);
+  background-image: none;
+  background-color: rgba(250, 248, 245, 0.94);
+  -webkit-backdrop-filter: blur(16px) saturate(165%);
+  backdrop-filter: blur(16px) saturate(165%);
+  border-bottom-color: var(--color-border);
+  box-shadow: 0 8px 28px rgba(15, 23, 42, 0.08);
+}
+
+/* Transparent-over-dark-hero adaptive foreground tokens before scroll */
+.site-header--hero.at-top .brand-title {
+  color: #FFFFFF;
+  text-shadow: 0 1px 12px rgba(15, 23, 42, 0.45);
+}
+
+.site-header--hero.at-top .brand-tagline {
+  color: rgba(255, 255, 255, 0.88);
+  text-shadow: 0 1px 8px rgba(15, 23, 42, 0.4);
+}
+
+.site-header--hero.at-top .nav-top {
+  color: #FFFFFF;
+  text-shadow: 0 1px 10px rgba(15, 23, 42, 0.42);
+}
+
+.site-header--hero.at-top .nav-top:hover,
+.site-header--hero.at-top .dd:hover > .nav-top,
+.site-header--hero.at-top .dd:focus-within > .nav-top {
+  background-color: rgba(255, 255, 255, 0.16);
+  color: #FFFFFF;
+}
+
+.site-header--hero.at-top .nav-top.active {
+  color: #FFFFFF;
+  background-color: rgba(255, 255, 255, 0.2);
+}
+
+.site-header--hero.at-top .hamburger-btn {
+  background-color: rgba(255, 255, 255, 0.16);
+  border-color: transparent;
+  color: #FFFFFF;
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+
+.site-header--hero.at-top .hamburger-btn:hover {
+  background-color: rgba(255, 255, 255, 0.28);
 }
 
 .nav-container {
@@ -566,20 +634,21 @@ button {
   padding: 0 22px;
   font-size: 14.5px;
   font-weight: 600;
-  color: var(--color-base);
-  background-color: var(--color-neutral);
+  color: #FFFFFF;
+  background-color: var(--color-accent);
   border: 1.5px solid transparent;
   border-radius: var(--radius-full);
   white-space: nowrap;
   text-decoration: none;
   transition: all 0.2s ease;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.16);
+  box-shadow: 0 4px 14px rgba(0, 103, 177, 0.28);
 }
 
 .btn-nav-cta:hover {
-  background-color: #1E293B;
+  background-color: var(--color-accent-hover);
+  color: #FFFFFF;
   transform: translateY(-1px);
-  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.24);
+  box-shadow: 0 6px 18px rgba(0, 103, 177, 0.38);
 }
 
 .hamburger-btn {
@@ -1117,7 +1186,7 @@ button {
   align-items: center;
   overflow: hidden;
   background-color: #000000;
-  border-bottom: 1px solid var(--color-border);
+  border-bottom: none;
 }
 
 .carousel-slide {
@@ -1158,18 +1227,64 @@ button {
 .hero-video-only .carousel-img {
   filter: none;
   backface-visibility: hidden;
+  opacity: 0;
+  transition: opacity 0.45s ease;
+}
+
+.hero-video-only .carousel-img.is-ready {
+  opacity: 1;
 }
 
 .hero-video-only .carousel-overlay {
   background: linear-gradient(90deg, rgba(15, 23, 42, 0.72) 0%, rgba(15, 23, 42, 0.42) 48%, rgba(15, 23, 42, 0.08) 100%),
-              linear-gradient(0deg, rgba(15, 23, 42, 0.48) 0%, transparent 55%);
+              linear-gradient(0deg, rgba(15, 23, 42, 0.48) 0%, transparent 52%);
 }
 
-@media (max-width: 768px) {
+.hero-carousel.hero-video-only {
+  min-height: 690px;
+  height: 92vh;
+  max-height: 920px;
+}
+
+.hero-carousel.hero-video-only .carousel-slide > .container {
+  padding-top: 72px;
+  padding-bottom: 76px;
+}
+
+.hero-carousel.hero-video-only:fullscreen {
+  height: 100vh;
+  max-height: none;
+  border-bottom: none;
+}
+
+.hero-carousel.hero-video-only:fullscreen .hero-content {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s ease;
+}
+
+.hero-carousel.hero-video-only:fullscreen .carousel-overlay {
+  background: linear-gradient(0deg, rgba(15, 23, 42, 0.55) 0%, transparent 24%);
+}
+
+@media (max-width: 960px) {
   .hero-carousel.hero-video-only {
-    min-height: 500px;
+    min-height: 580px;
     height: auto;
-    padding: 88px 0 64px;
+    max-height: none;
+    padding: 0;
+  }
+
+  .hero-carousel.hero-video-only .carousel-slide {
+    position: relative;
+    width: 100%;
+    min-height: 580px;
+    padding: 108px 0 44px;
+  }
+
+  .hero-carousel.hero-video-only .carousel-slide > .container {
+    padding-top: 0;
+    padding-bottom: 0;
   }
 }
 
@@ -1334,7 +1449,7 @@ button {
 
 .accreditations-bar {
   background-color: var(--color-surface);
-  border-bottom: 1px solid var(--color-border);
+  border-bottom: none;
   padding: 28px 0 22px;
   overflow: hidden;
 }
@@ -2246,19 +2361,146 @@ button {
    ========================================================================== */
 
 .site-footer {
-  background-color: var(--color-neutral);
-  color: var(--color-footer-muted);
+  position: relative;
+  background-color: var(--color-base);
+  color: #E2E8F0;
   font-size: 14px;
   line-height: 1.6;
-  border-top: 1px solid #1E293B;
+  border-top: none;
   margin-top: 0;
+  overflow: hidden;
+}
+
+.footer-scenic-band {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  line-height: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background-color: var(--color-base);
+}
+
+.footer-scenic-img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 24%;
+}
+
+/* Top stays transparent so the snow-capped peaks form the organic border;
+   dark navy scrim rises smoothly right behind the text columns for crisp WCAG contrast */
+.footer-scenic-band::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    var(--color-base) 0%,
+    rgba(250, 248, 245, 0) 11%,
+    rgba(15, 23, 42, 0) 20%,
+    rgba(15, 23, 42, 0.65) 30%,
+    rgba(15, 23, 42, 0.88) 40%,
+    rgba(15, 23, 42, 0.95) 62%,
+    rgba(11, 17, 32, 0.98) 100%
+  );
+}
+
+/* Airliner gliding smoothly across the ivory sky right above the mountain range border */
+.footer-plane-track {
+  position: absolute;
+  top: 5%;
+  left: 0;
+  width: 100%;
+  pointer-events: none;
+  animation: footerPlaneCross 85s linear infinite;
+}
+
+.footer-plane {
+  display: block;
+  width: clamp(42px, 3.8vw, 68px);
+  height: auto;
+  filter: drop-shadow(0 5px 10px rgba(15, 23, 42, 0.22));
+}
+
+@keyframes footerPlaneCross {
+  from {
+    transform: translate3d(102%, -6px, 0);
+  }
+  to {
+    transform: translate3d(-8%, 16px, 0);
+  }
+}
+
+.footer-coords-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 10px;
+  padding: 18px 0 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #CBD5E1;
+  text-align: center;
+}
+
+.footer-coords-dot {
+  color: #60A5FA;
+  font-weight: 700;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .footer-plane-track {
+    animation: none;
+    transform: translate3d(42%, 4px, 0);
+  }
 }
 
 .footer-container {
+  position: relative;
+  z-index: 2;
   max-width: 1240px;
   margin: 0 auto;
-  padding: 44px 24px 28px;
+  /* Keeps the top peaks unobstructed and starts text squarely over the dark navy valley */
+  padding: clamp(190px, 19vw, 250px) 24px 30px;
   box-sizing: border-box;
+  text-shadow: 0 2px 10px rgba(11, 17, 32, 0.95);
+}
+
+.footer-container .footer-brand-title,
+.footer-container .footer-col-title,
+.footer-container .footer-contact-wa,
+.footer-container .footer-action-link {
+  color: #FFFFFF;
+}
+
+.footer-container .footer-brand-desc,
+.footer-container .footer-brand-sub,
+.footer-container .footer-nav-link,
+.footer-container .footer-contact-address,
+.footer-container .footer-contact-link,
+.footer-container .footer-contact-hours {
+  color: #E2E8F0;
+}
+
+.footer-container .footer-nav-link:hover,
+.footer-container .footer-contact-link:hover {
+  color: #FFFFFF;
+}
+
+@media (max-width: 767px) {
+  .footer-container {
+    padding: 165px 20px 26px;
+  }
 }
 
 /* 3-Column Balanced Grid */
@@ -2273,7 +2515,7 @@ button {
 
 @media (min-width: 768px) {
   .footer-container {
-    padding: 56px 36px 28px;
+    padding: clamp(195px, 19vw, 255px) 36px 30px;
   }
 
   .footer-grid {
@@ -2520,8 +2762,8 @@ button {
 
 .pkg-hero-banner {
   position: relative;
-  height: 440px;
-  max-height: 55vh;
+  height: 480px;
+  max-height: 60vh;
   overflow: hidden;
   background: var(--color-charcoal, #0F172A);
 }
@@ -4049,7 +4291,7 @@ textarea:focus {
   overflow: hidden;
   border: 1px solid var(--color-border);
   box-shadow: var(--shadow-sm);
-  background: #0e1d15;
+  background: var(--color-surface-2);
 }
 
 @media (max-width: 768px) {
@@ -4131,6 +4373,20 @@ html.js:not(.skip-preloader) .flight-preloader.is-hidden {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
+}
+
+html.js:not(.skip-preloader) .flight-preloader--video {
+  background-color: #FAF8F5;
+}
+
+.preloader-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  display: block;
 }
 
 /* Sync Hero Content Entrance with Preloader Completion */
@@ -4687,8 +4943,14 @@ html.js:not(.is-preloading) .hero-content > *:nth-child(4) { transition-delay: 0
 
 .rtb-phone-row {
   display: grid;
-  grid-template-columns: 112px minmax(0, 1fr);
+  grid-template-columns: 146px minmax(0, 1fr);
   gap: 10px;
+}
+
+@media (max-width: 480px) {
+  .rtb-phone-row {
+    grid-template-columns: 128px minmax(0, 1fr);
+  }
 }
 
 .rtb-field-label {

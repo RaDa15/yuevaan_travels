@@ -2,6 +2,7 @@ import { Suspense } from 'react';
 import BookingForm from '@/components/forms/BookingForm';
 import { tours } from '@/data/tours';
 import { site } from '@/data/site';
+import { inferTourDzongkhags } from '@/lib/inventory-schema';
 
 export const metadata = {
   title: 'Request to Book — Plan My Trip',
@@ -24,6 +25,8 @@ export default function PlanMyTripPage() {
     nights: t.nights,
     price: t.price,
     heroImage: t.heroImage,
+    categories: t.categories || [],
+    dzongkhags: inferTourDzongkhags(t),
   }));
 
   return (

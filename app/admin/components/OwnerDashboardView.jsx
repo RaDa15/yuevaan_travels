@@ -1,7 +1,8 @@
 'use client';
 
+import { useMemo, useState } from 'react';
 import Icon from '@/components/icons';
-import { formatUSD } from '@/lib/format';
+import { formatDisplayDate, formatUSD } from '@/lib/format';
 import {
   FunnelBarChart,
   HealthGaugesCard,
@@ -20,14 +21,45 @@ function formatHours(hrs) {
 
 export default function OwnerDashboardView({
   analyticsData,
+  inquiries = [],
+  staffDirectory = [],
+  inventory = null,
   rangeDays,
   onRangeChange,
   siteConfig,
   dbEngine,
+  onForwardBooking,
+  onSelectBooking,
   onNavigate,
   onRefresh,
   loading,
 }) {
+  const [selectedAssigneeByRef, setSelectedAssigneeByRef] = useState({});
+  const [forwardingRef, setForwardingRef] = useState('');
+
+  const pendingAdminQueue = useMemo(
+    () =>
+      (inquiries || [])
+        .filter((i) => i.triage?.stage !== 'forwarded' && i.status !== 'archived')
+        .sort((a, b) => String(b.receivedAt || '').localeCompare(String(a.receivedAt || ''))),
+    [inquiries]
+  );
+
+  const reservationStaff = useMemo(
+    () => (staffDirectory || []).filter((s) => s.role === 'reservation' || s.role === 'manager'),
+    [staffDirectory]
+  );
+
+  const handleQuickForward = async (ref) => {
+    if (!onForwardBooking) return;
+    setForwardingRef(ref);
+    try {
+      const assignedUserId = selectedAssigneeByRef[ref] || '';
+      await onForwardBooking(ref, { assignedUserId });
+    } finally {
+      setForwardingRef('');
+    }
+  };
   const analytics = analyticsData?.analytics || null;
   const team = analyticsData?.teamPerformance || { unassignedCount: 0, members: [] };
   const finance = analyticsData?.financeSummary || {
@@ -57,26 +89,10 @@ export default function OwnerDashboardView({
     <div className={styles.viewStack}>
       <div className={styles.viewHead}>
         <div>
-          <span className={styles.eyebrow}>OWNER EXECUTIVE &amp; GOVERNANCE</span>
-          <h1 className={styles.pageTitle}>Executive Overview</h1>
+          <span className={styles.eyebrow}>ADMIN TRIAGE, INVENTORY &amp; GOVERNANCE</span>
+          <h1 className={styles.pageTitle}>Admin &amp; Executive Dashboard</h1>
         </div>
         <div className={styles.topActions}>
-          <button
-            type="button"
-            onClick={() => onNavigate('settings')}
-            className={`btn btn-primary ${styles.actionBtn}`}
-          >
-            <Icon name="settings" size={15} />
-            <span>Edit Bhutan Rates</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('users')}
-            className={`btn btn-outline ${styles.actionBtn}`}
-          >
-            <Icon name="users" size={15} />
-            <span>Users &amp; Roles</span>
-          </button>
           <button
             type="button"
             onClick={onRefresh}
@@ -183,6 +199,140 @@ export default function OwnerDashboardView({
         </div>
       </section>
 
+      <section className={styles.panelCard} aria-label="Incoming Client Bookings Awaiting Admin Review">
+        <div className={styles.panelHead}>
+          <div>
+            <h2 className={styles.panelTitle}>
+              Incoming Client Bookings — Admin Review Queue ({pendingAdminQueue.length})
+            </h2>
+            <p className={styles.panelSub}>
+              New website bookings arrive here first. Inspect guest details, then assign a Reservations officer or forward to the Reservations queue.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('bookings')}
+            className={`btn btn-outline ${styles.miniActionBtn}`}
+          >
+            Open Full Workspace →
+          </button>
+        </div>
+
+        <div className={styles.triageFlowBanner} aria-label="Booking Triage Workflow">
+          <div className={`${styles.triageFlowStep} ${styles.triageFlowStepActive}`}>
+            <span className={styles.triageFlowNum}>1</span>
+            <div className={styles.triageFlowCopy}>
+              <strong>Client Submits Request</strong>
+              <span>Arrives in Admin Triage ({pendingAdminQueue.length} waiting)</span>
+            </div>
+          </div>
+          <span className={styles.triageFlowArrow} aria-hidden="true">→</span>
+          <div className={styles.triageFlowStep}>
+            <span className={styles.triageFlowNum}>2</span>
+            <div className={styles.triageFlowCopy}>
+              <strong>Admin Reviews &amp; Routes</strong>
+              <span>Attach hotels/guide &amp; assign or forward</span>
+            </div>
+          </div>
+          <span className={styles.triageFlowArrow} aria-hidden="true">→</span>
+          <div className={styles.triageFlowStep}>
+            <span className={styles.triageFlowNum}>3</span>
+            <div className={styles.triageFlowCopy}>
+              <strong>Reservations Executes</strong>
+              <span>Books hotels, permits, SDF &amp; confirms</span>
+            </div>
+          </div>
+        </div>
+
+        {pendingAdminQueue.length === 0 ? (
+          <div className={styles.cleanState}>
+            <Icon name="shieldCheck" size={18} />
+            <span>
+              All incoming client bookings have been reviewed and forwarded to Reservations.
+            </span>
+          </div>
+        ) : (
+          <div className={styles.queueList}>
+            {pendingAdminQueue.slice(0, 8).map((item) => {
+              const chosenAssignee = selectedAssigneeByRef[item.reference] || '';
+              return (
+                <div key={item.reference} className={styles.queueRowCard}>
+                  <div className={styles.queueRowInfo}>
+                    <div className={styles.badges}>
+                      <span className={styles.refCode}>{item.reference}</span>
+                      <span className={`${styles.badge} ${styles.badgeBooking}`}>{item.type}</span>
+                      <span className={`${styles.badge} ${styles.badgePendingAdmin}`}>
+                        Pending Admin Review
+                      </span>
+                      {item.type === 'booking' && Number.isFinite(item.estimatedAdultTotalUSD) ? (
+                        <span className={styles.rowPrice}>{formatUSD(item.estimatedAdultTotalUSD)}</span>
+                      ) : null}
+                    </div>
+                    <strong className={styles.queueGuestName}>
+                      {item.fullName} — {item.type === 'booking' ? item.tourTitle : 'General Travel Inquiry'}
+                    </strong>
+                    <span className={styles.cellSub}>
+                      {item.startDate ? `Arrival ${formatDisplayDate(item.startDate)}` : item.dates || 'Flexible dates'}
+                      {item.nationality ? ` · ${item.nationality}` : ''}
+                      {item.email ? ` · ${item.email}` : ''}
+                    </span>
+                    {Array.isArray(item.preferredHotels) && item.preferredHotels.length > 0 ? (
+                      <span className={styles.cellSub}>
+                        Guest Preferred Stays:{' '}
+                        <strong>
+                          {item.preferredHotels.map((h) => `${h.name} (${h.dzongkhag})`).join(', ')}
+                        </strong>
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className={styles.queueRowActions}>
+                    <select
+                      aria-label={`Select Reservations staff for ${item.reference}`}
+                      value={chosenAssignee}
+                      onChange={(e) =>
+                        setSelectedAssigneeByRef((prev) => ({
+                          ...prev,
+                          [item.reference]: e.target.value,
+                        }))
+                      }
+                      className={`rtb-select ${styles.inlineAssignSelect}`}
+                    >
+                      <option value="">Forward to Shared Queue</option>
+                      {reservationStaff.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          Assign: {s.name} ({s.roleLabel})
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      disabled={forwardingRef === item.reference}
+                      onClick={() => handleQuickForward(item.reference)}
+                      className={`btn btn-primary ${styles.miniActionBtn}`}
+                    >
+                      {forwardingRef === item.reference
+                        ? 'Forwarding…'
+                        : chosenAssignee
+                          ? 'Assign & Forward →'
+                          : 'Forward to Queue →'}
+                    </button>
+                    {onSelectBooking ? (
+                      <button
+                        type="button"
+                        onClick={() => onSelectBooking(item.reference)}
+                        className={`btn btn-outline ${styles.miniActionBtn}`}
+                      >
+                        Inspect &amp; Hotels
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
       <section className={styles.chartsGrid} aria-label="Executive Analytics Charts">
         <VolumeLineChart
           series={analytics.volumeSeries}
@@ -256,14 +406,56 @@ export default function OwnerDashboardView({
         <div className={styles.panelCard}>
           <div className={styles.panelHead}>
             <div>
-              <h2 className={styles.panelTitle}>Owner Governance Controls</h2>
+              <h2 className={styles.panelTitle}>Partner Inventory &amp; Governance</h2>
               <p className={styles.panelSub}>
-                Individual booking inquiries are handled by your Reservations, Desk Manager, and Finance staff.
+                Manage Bhutan partner hotels, valleys &amp; route permits, licensed guides, statutory rates, and staff roles.
               </p>
             </div>
           </div>
 
           <div className={styles.govActionList}>
+            <button
+              type="button"
+              onClick={() => onNavigate('hotels')}
+              className={styles.govActionCard}
+            >
+              <Icon name="bed" size={18} />
+              <div>
+                <strong>
+                  Partner Hotels &amp; Stays ({inventory?.hotels?.length ?? 0})
+                </strong>
+                <span>Add DoT-certified 3★–5★ hotels, heritage lodges, contracted USD/Nu. rates, meal plans &amp; contacts.</span>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('locations')}
+              className={styles.govActionCard}
+            >
+              <Icon name="pin" size={18} />
+              <div>
+                <strong>
+                  Bhutan Locations &amp; Permit Zones ({inventory?.locations?.length ?? 0})
+                </strong>
+                <span>Configure dzongkhags, valley altitudes, restricted-area route permits, and seasonal highlights.</span>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('guides')}
+              className={styles.govActionCard}
+            >
+              <Icon name="compass" size={18} />
+              <div>
+                <strong>
+                  Licensed Bhutanese Tour Guides ({inventory?.guides?.length ?? 0})
+                </strong>
+                <span>Manage DoT guide licence numbers, cultural/trekking/birding specialties, languages &amp; daily fees.</span>
+              </div>
+            </button>
+
             <button
               type="button"
               onClick={() => onNavigate('settings')}
@@ -284,7 +476,7 @@ export default function OwnerDashboardView({
               <Icon name="users" size={18} />
               <div>
                 <strong>Staff Directory, Roles &amp; Sessions</strong>
-                <span>Create scalable Reservations, Desk Manager, and Finance accounts or revoke active sessions.</span>
+                <span>Create Reservations, Desk Manager, and Finance accounts or revoke active sessions.</span>
               </div>
             </button>
 

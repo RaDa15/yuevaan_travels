@@ -12,6 +12,7 @@ export default function TrekMapSection({ mapIds, mapIntro, tourTitle }) {
   if (maps.length === 0) return null;
 
   const currentMap = maps[selectedIdx] || maps[0];
+  const mapUrl = `${currentMap.file}${currentMap.file.includes('?') ? '&' : '?'}v=2026-12-24-3`;
 
   return (
     <section id="trek-3d-map" className={`pkg-section ${styles.mapSection}`}>
@@ -24,7 +25,7 @@ export default function TrekMapSection({ mapIds, mapIntro, tourTitle }) {
           <h2 className="pkg-section-title">Explore {tourTitle} Trail in 3D</h2>
         </div>
         <a
-          href={currentMap.file}
+          href={mapUrl}
           target="_blank"
           rel="noopener noreferrer"
           className={`btn btn-secondary ${styles.mapFsLink}`}
@@ -58,7 +59,8 @@ export default function TrekMapSection({ mapIds, mapIntro, tourTitle }) {
 
       <div className="map-embed-wrapper">
         <iframe
-          src={currentMap.file}
+          key={mapUrl}
+          src={mapUrl}
           title={currentMap.title}
           className={styles.mapIframe}
           loading="lazy"

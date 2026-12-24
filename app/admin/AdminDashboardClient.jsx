@@ -12,6 +12,7 @@ import BookingsWorkspace from './components/BookingsWorkspace';
 import OperationsChecklistView from './components/OperationsChecklistView';
 import EmailLogsView from './components/EmailLogsView';
 import UsersRolesView from './components/UsersRolesView';
+import PartnerInventoryView from './components/PartnerInventoryView';
 import { AuditLogView, SettingsView } from './components/AuditSettingsView';
 import styles from './Admin.module.css';
 
@@ -25,6 +26,10 @@ const ALLOWED_PORTAL_PATHS = new Set([
   '/reservations',
   '/finance',
 ]);
+
+if (typeof window !== 'undefined' && typeof window.__cleanExtAttrs === 'function') {
+  window.__cleanExtAttrs(document.documentElement);
+}
 
 function getRemotePortalRedirectUrl() {
   if (typeof window === 'undefined' || !REMOTE_PORTAL_ORIGIN) return null;
@@ -65,14 +70,17 @@ function getDefaultTabForRole(role) {
 }
 
 const SECTION_LABELS = {
-  'owner-overview': 'Executive Overview',
+  'owner-overview': 'Admin & Executive Overview',
   'manager-overview': 'Manager Overview',
   'res-desk': 'My Desk',
   'finance-overview': 'Finance Overview',
   'finance-payments': 'Payments & Deposits',
   'finance-ledger': 'SDF & Visa Ledger',
-  bookings: 'Bookings & Queue',
+  bookings: 'Bookings & Triage',
   operations: 'Visa, Permits & SDF',
+  hotels: 'Partner Hotels',
+  locations: 'Bhutan Locations',
+  guides: 'Licensed Tour Guides',
   emails: 'Email Delivery Logs',
   users: 'Users & Roles',
   audit: 'Staff Audit Log',
@@ -133,6 +141,7 @@ export default function AdminDashboardClient({ portalRole = null }) {
   const [analyticsDays, setAnalyticsDays] = useState(30);
   const [inquiries, setInquiries] = useState([]);
   const [staffDirectory, setStaffDirectory] = useState([]);
+  const [inventory, setInventory] = useState({ locations: [], hotels: [], guides: [] });
   const [emailLogs, setEmailLogs] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
   const [usersList, setUsersList] = useState([]);
@@ -250,6 +259,15 @@ export default function AdminDashboardClient({ portalRole = null }) {
     } catch {}
   }, [adminFetch]);
 
+  const loadInventory = useCallback(async () => {
+    try {
+      const { ok, data } = await adminFetch('/api/admin/inventory');
+      if (ok && data?.ok && data.inventory) {
+        setInventory(data.inventory);
+      }
+    } catch {}
+  }, [adminFetch]);
+
   const loadSecondaryData = useCallback(
     async (perms, days = 30) => {
       const tasks = [loadSiteSettings()];
@@ -257,15 +275,17 @@ export default function AdminDashboardClient({ portalRole = null }) {
         perms.includes('bookings:read_all') || perms.includes('bookings:read_own_and_unassigned');
       if (canReadInquiries) {
         tasks.push(loadInquiries());
-      } else if (perms.includes('analytics:view')) {
+      }
+      if (perms.includes('analytics:view')) {
         tasks.push(loadAnalytics(days));
       }
+      if (perms.includes('inventory:read')) tasks.push(loadInventory());
       if (perms.includes('emails:logs')) tasks.push(loadEmailLogs());
       if (perms.includes('audit:read')) tasks.push(loadAuditLogs());
       if (perms.includes('users:manage')) tasks.push(loadUsersAndSessions());
       await Promise.all(tasks);
     },
-    [loadAnalytics, loadAuditLogs, loadEmailLogs, loadInquiries, loadSiteSettings, loadUsersAndSessions]
+    [loadAnalytics, loadAuditLogs, loadEmailLogs, loadInquiries, loadInventory, loadSiteSettings, loadUsersAndSessions]
   );
 
   const performSessionCheck = useCallback(async () => {
@@ -379,8 +399,16 @@ export default function AdminDashboardClient({ portalRole = null }) {
     [hasInboxWorkspace, inquiries]
   );
 
+  const pendingAdminCount = useMemo(
+    () => inquiries.filter((i) => i.triage?.stage !== 'forwarded' && i.status !== 'archived').length,
+    [inquiries]
+  );
+
   const unassignedCount = useMemo(
-    () => inquiries.filter((i) => !i.assignedUserId && i.status !== 'archived').length,
+    () =>
+      inquiries.filter(
+        (i) => i.triage?.stage === 'forwarded' && !i.assignedUserId && i.status !== 'archived'
+      ).length,
     [inquiries]
   );
 
@@ -515,6 +543,67 @@ export default function AdminDashboardClient({ portalRole = null }) {
 
   const handleAssignBooking = async (ref, assignedUserId) => {
     return handleSaveBooking(ref, { assignedUserId });
+  };
+
+  const handleForwardBooking = async (ref, payload) => {
+    setBanner(null);
+    const { ok, data } = await adminFetch(`/api/admin/inquiries/${encodeURIComponent(ref)}/forward`, {
+      method: 'POST',
+      body: JSON.stringify(payload || {}),
+    });
+    if (!ok || !data?.ok) {
+      setBanner({ kind: 'error', text: data?.error?.message || 'Could not forward booking to Reservations.' });
+      return false;
+    }
+    setInquiries((prev) => prev.map((i) => (i.reference === ref ? data.inquiry : i)));
+    const staffObj = staffDirectory.find((s) => s.id === data.inquiry?.assignedUserId);
+    setBanner({
+      kind: 'success',
+      text: staffObj
+        ? `Reviewed & assigned ${ref} to ${staffObj.name} (Reservations).`
+        : `Reviewed & forwarded ${ref} to the Reservations Queue.`,
+    });
+    if (permissions.includes('audit:read')) loadAuditLogs();
+    if (permissions.includes('analytics:view')) loadAnalytics(analyticsDays);
+    return true;
+  };
+
+  const handleSaveInventory = async (kind, payload, existingId = null) => {
+    setBanner(null);
+    const endpoint = existingId
+      ? `/api/admin/inventory/${encodeURIComponent(kind)}/${encodeURIComponent(existingId)}`
+      : `/api/admin/inventory/${encodeURIComponent(kind)}`;
+    const { ok, data } = await adminFetch(endpoint, {
+      method: existingId ? 'PATCH' : 'POST',
+      body: JSON.stringify(payload),
+    });
+    if (!ok || !data?.ok) {
+      setBanner({ kind: 'error', text: data?.error?.message || `Could not save ${kind} entry.` });
+      return false;
+    }
+    if (data.inventory) setInventory(data.inventory);
+    setBanner({
+      kind: 'success',
+      text: `${existingId ? 'Updated' : 'Added'} "${data.item?.name || 'record'}" in ${kind}.`,
+    });
+    if (permissions.includes('audit:read')) loadAuditLogs();
+    return true;
+  };
+
+  const handleDeleteInventory = async (kind, itemId) => {
+    setBanner(null);
+    const { ok, data } = await adminFetch(
+      `/api/admin/inventory/${encodeURIComponent(kind)}/${encodeURIComponent(itemId)}`,
+      { method: 'DELETE' }
+    );
+    if (!ok || !data?.ok) {
+      setBanner({ kind: 'error', text: data?.error?.message || 'Could not delete inventory item.' });
+      return false;
+    }
+    if (data.inventory) setInventory(data.inventory);
+    setBanner({ kind: 'success', text: 'Removed item from directory.' });
+    if (permissions.includes('audit:read')) loadAuditLogs();
+    return true;
   };
 
   const handleSavePayment = async (ref, payload) => {
@@ -992,13 +1081,32 @@ export default function AdminDashboardClient({ portalRole = null }) {
   if (role === 'super_admin') {
     navGroups = [
       {
-        label: 'Executive',
-        items: [{ id: 'owner-overview', label: 'Executive Overview', icon: 'dashboard', show: true }],
+        label: 'Admin & Booking Triage',
+        items: [
+          { id: 'owner-overview', label: 'Admin & Executive', icon: 'dashboard', show: true },
+          {
+            id: 'bookings',
+            label: 'Bookings & Triage',
+            icon: 'inbox',
+            badge: pendingAdminCount,
+            show: true,
+          },
+          { id: 'operations', label: 'Visa, Permits & SDF', icon: 'fileCheck', badge: pendingOpsCount, show: true },
+        ],
+      },
+      {
+        label: 'Hotels, Locations & Guides',
+        items: [
+          { id: 'hotels', label: 'Partner Hotels', icon: 'bed', show: true },
+          { id: 'locations', label: 'Bhutan Locations', icon: 'pin', show: true },
+          { id: 'guides', label: 'Licensed Guides', icon: 'compass', show: true },
+        ],
       },
       {
         label: 'Governance & Rates',
         items: [
           { id: 'users', label: 'Users & Roles', icon: 'users', show: true },
+          { id: 'emails', label: 'Email Logs', icon: 'mail', badge: failedEmailCount, badgeTone: 'danger', show: true },
           { id: 'audit', label: 'Audit Log', icon: 'clipboardList', show: true },
           { id: 'settings', label: 'Bhutan Rates & Settings', icon: 'settings', show: true },
         ],
@@ -1010,13 +1118,20 @@ export default function AdminDashboardClient({ portalRole = null }) {
         label: 'Manager Desk',
         items: [
           { id: 'manager-overview', label: 'Manager Overview', icon: 'dashboard', show: true },
-          { id: 'bookings', label: 'All Bookings', icon: 'inbox', badge: unassignedCount, show: true },
+          {
+            id: 'bookings',
+            label: 'All Bookings',
+            icon: 'inbox',
+            badge: pendingAdminCount + unassignedCount,
+            show: true,
+          },
         ],
       },
       {
         label: 'Bhutan Operations',
         items: [
           { id: 'operations', label: 'Visa, Permits & SDF', icon: 'fileCheck', badge: pendingOpsCount, show: true },
+          { id: 'hotels', label: 'Hotels & Guides', icon: 'bed', show: true },
         ],
       },
       {
@@ -1062,6 +1177,7 @@ export default function AdminDashboardClient({ portalRole = null }) {
         label: 'Bhutan Operations',
         items: [
           { id: 'operations', label: 'Visa, Permits & SDF', icon: 'fileCheck', badge: pendingOpsCount, show: true },
+          { id: 'hotels', label: 'Hotels, Locations & Guides', icon: 'bed', show: true },
         ],
       },
       {
@@ -1349,10 +1465,15 @@ export default function AdminDashboardClient({ portalRole = null }) {
           {activeTab === 'owner-overview' && role === 'super_admin' ? (
             <OwnerDashboardView
               analyticsData={analyticsData}
+              inquiries={inquiries}
+              staffDirectory={staffDirectory}
+              inventory={inventory}
               rangeDays={analyticsDays}
               onRangeChange={handleAnalyticsRangeChange}
               siteConfig={siteConfig}
               dbEngine={dbEngine}
+              onForwardBooking={handleForwardBooking}
+              onSelectBooking={jumpToBooking}
               onNavigate={setActiveTab}
               onRefresh={() => loadSecondaryData(permissions, analyticsDays)}
               loading={loadingList}
@@ -1366,6 +1487,7 @@ export default function AdminDashboardClient({ portalRole = null }) {
               alerts={alerts}
               siteConfig={siteConfig}
               onAssignBooking={handleAssignBooking}
+              onForwardBooking={handleForwardBooking}
               onSelectBooking={jumpToBooking}
               onNavigate={setActiveTab}
               onRefresh={() => loadSecondaryData(permissions)}
@@ -1414,11 +1536,13 @@ export default function AdminDashboardClient({ portalRole = null }) {
               siteConfig={siteConfig}
               inquiries={inquiries}
               staffDirectory={staffDirectory}
+              inventory={inventory}
               permissions={permissions}
               selectedRef={selectedRef}
               onSelectRef={setSelectedRef}
               localFallbackItems={localFallbackItems}
               onSaveBooking={handleSaveBooking}
+              onForwardBooking={handleForwardBooking}
               onClaimBooking={handleClaimBooking}
               onToggleChecklist={handleToggleChecklist}
               onBulkStatus={handleBulkStatus}
@@ -1426,6 +1550,20 @@ export default function AdminDashboardClient({ portalRole = null }) {
               onDeleteBooking={handleDeleteBooking}
               onSyncLocal={handleSyncLocal}
               onRefresh={loadInquiries}
+              loading={loadingList}
+            />
+          ) : null}
+
+          {(activeTab === 'hotels' || activeTab === 'locations' || activeTab === 'guides') &&
+          permissions.includes('inventory:read') ? (
+            <PartnerInventoryView
+              mode={activeTab}
+              inventory={inventory}
+              canManage={permissions.includes('inventory:manage')}
+              onSwitchTab={setActiveTab}
+              onSaveItem={handleSaveInventory}
+              onDeleteItem={handleDeleteInventory}
+              onRefresh={loadInventory}
               loading={loadingList}
             />
           ) : null}

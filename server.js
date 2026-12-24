@@ -4,7 +4,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { site } from './data/site.js';
 import { addNightsUTC, formatDisplayDate } from './lib/format.js';
-import { validateBookingInput, validateInquiryInput } from './lib/validation.js';
+import { validateBookingInput, validateCustomTourInput, validateInquiryInput } from './lib/validation.js';
 import {
   getEmailConfig,
   loadEnvFile,
@@ -24,6 +24,7 @@ import {
 } from './lib/admin-analytics.js';
 import { getDefaultDataStore } from './lib/db/index.js';
 import { mergeSiteConfigWithSettings } from './lib/db/schema.js';
+import { sanitizePublicGuide, sanitizePublicHotel, sanitizePublicLocation } from './lib/inventory-schema.js';
 import { invalidateSiteConfigCache } from './lib/site-settings.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -89,26 +90,44 @@ function getFilmOrigin() {
 }
 
 const FILM_ORIGIN = getFilmOrigin();
-const CSP_HEADER = [
-  "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' https://unpkg.com",
-  "style-src 'self' 'unsafe-inline' https://unpkg.com https://fonts.googleapis.com",
-  "img-src 'self' data: blob: https://server.arcgisonline.com https://s3.amazonaws.com",
-  "connect-src 'self' https://server.arcgisonline.com https://s3.amazonaws.com https://unpkg.com",
-  "worker-src 'self' blob:",
-  `media-src 'self'${FILM_ORIGIN ? ' ' + FILM_ORIGIN : ''}`,
-  `frame-src 'self'${FILM_ORIGIN ? ' ' + FILM_ORIGIN : ''}`,
-  "font-src 'self' https://fonts.gstatic.com",
-  "frame-ancestors 'self'",
-].join('; ');
 
-const SECURITY_HEADERS = {
-  'X-Content-Type-Options': 'nosniff',
-  'X-Frame-Options': 'SAMEORIGIN',
-  'Referrer-Policy': 'strict-origin-when-cross-origin',
-  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
-  'Content-Security-Policy': CSP_HEADER,
-};
+export function buildCspHeader({ dev = false } = {}) {
+  const scriptSrc = dev
+    ? "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://unpkg.com"
+    : "script-src 'self' 'unsafe-inline' https://unpkg.com";
+  const connectSrc = dev
+    ? "connect-src 'self' ws: wss: http://localhost:* http://127.0.0.1:* https://server.arcgisonline.com https://s3.amazonaws.com https://unpkg.com"
+    : "connect-src 'self' https://server.arcgisonline.com https://s3.amazonaws.com https://unpkg.com";
+  return [
+    "default-src 'self'",
+    scriptSrc,
+    "style-src 'self' 'unsafe-inline' https://unpkg.com https://fonts.googleapis.com",
+    "img-src 'self' data: blob: https://server.arcgisonline.com https://s3.amazonaws.com",
+    connectSrc,
+    "worker-src 'self' blob:",
+    `media-src 'self'${FILM_ORIGIN ? ' ' + FILM_ORIGIN : ''}`,
+    `frame-src 'self'${FILM_ORIGIN ? ' ' + FILM_ORIGIN : ''}`,
+    "font-src 'self' https://fonts.gstatic.com",
+    "frame-ancestors 'self'",
+  ].join('; ');
+}
+
+export function buildSecurityHeaders({ dev = false } = {}) {
+  return {
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'SAMEORIGIN',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+    'Content-Security-Policy': buildCspHeader({ dev }),
+  };
+}
+
+const IS_DEV_SERVER =
+  process.argv.includes('--dev') ||
+  process.env.NEXT_DEV === '1' ||
+  process.env.NODE_ENV === 'development';
+
+const SECURITY_HEADERS = buildSecurityHeaders({ dev: IS_DEV_SERVER });
 
 const LEGACY_REDIRECTS = new Map([
   ['/index.html', '/'],
@@ -525,6 +544,7 @@ function canUserAccessInquiry(user, inquiry) {
   if (!user || !inquiry) return false;
   if (hasPermission(user.role, 'bookings:read_all')) return true;
   if (hasPermission(user.role, 'bookings:read_own_and_unassigned')) {
+    if (inquiry.triage?.stage !== 'forwarded') return false;
     return !inquiry.assignedUserId || inquiry.assignedUserId === user.id;
   }
   return false;
@@ -843,26 +863,29 @@ async function handleAdminRoute(req, res, urlPath) {
     return;
   }
 
-  // Inquiries List (Owner is excluded; Reservations sees unassigned + own; Manager & Finance see all)
+  // Inquiries List (Admin/Owner, Manager & Finance see all; Reservations sees only forwarded unassigned + own)
   if (urlPath === '/api/admin/inquiries' && req.method === 'GET') {
     if (!can('bookings:read_all') && !can('bookings:read_own_and_unassigned')) {
       sendForbidden(
         res,
         adminHeaders,
-        'Booking enquiries are handled by the Reservations, Manager, and Finance teams. Use Executive Analytics for Owner reporting.'
+        'Your account does not have permission to view booking enquiries.'
       );
       return;
     }
     const allInquiries = await dataStore.listInquiriesAsync();
-    const visibleInquiries = can('bookings:read_all')
-      ? allInquiries
-      : allInquiries.filter((r) => !r.assignedUserId || r.assignedUserId === currentUser.id);
+    const visibleInquiries = allInquiries.filter((r) => canUserAccessInquiry(currentUser, r));
     const counts = {
       total: visibleInquiries.length,
       bookings: visibleInquiries.filter((r) => r.type === 'booking').length,
       inquiries: visibleInquiries.filter((r) => r.type === 'inquiry').length,
       new: visibleInquiries.filter((r) => r.status === 'new').length,
-      unassigned: visibleInquiries.filter((r) => !r.assignedUserId && r.status !== 'archived').length,
+      pendingAdmin: visibleInquiries.filter(
+        (r) => r.triage?.stage !== 'forwarded' && r.status !== 'archived'
+      ).length,
+      unassigned: visibleInquiries.filter(
+        (r) => r.triage?.stage === 'forwarded' && !r.assignedUserId && r.status !== 'archived'
+      ).length,
       confirmed: visibleInquiries.filter((r) => r.status === 'confirmed').length,
       pipelineUsd: visibleInquiries
         .filter((r) => r.type === 'booking' && r.status !== 'archived' && Number.isFinite(r.estimatedAdultTotalUSD))
@@ -945,7 +968,83 @@ async function handleAdminRoute(req, res, urlPath) {
     return;
   }
 
-  // Claim an Unassigned Booking (Reservations / Manager)
+  // Admin Triage Forward / Assign Booking to Reservations (Admin / Manager)
+  const forwardMatch = urlPath.match(/^\/api\/admin\/inquiries\/([A-Z0-9-]+)\/forward$/);
+  if (forwardMatch && req.method === 'POST') {
+    if (!can('bookings:triage')) {
+      sendForbidden(res, adminHeaders, 'Only Admin or Desk Managers can review and forward bookings to Reservations.');
+      return;
+    }
+    const ref = forwardMatch[1];
+    const current = await dataStore.getInquiryAsync(ref);
+    if (!current) {
+      sendJson(res, 404, { ok: false, error: { code: 'NOT_FOUND', message: 'Booking reference not found.' } }, adminHeaders);
+      return;
+    }
+    let body = {};
+    try {
+      body = await readJsonBody(req, 16 * 1024);
+    } catch (err) {
+      sendJson(res, err.statusCode || 400, { ok: false, error: { code: 'INVALID_BODY', message: err.message } }, adminHeaders);
+      return;
+    }
+
+    const nextAssignee = String(body.assignedUserId ?? current.assignedUserId ?? '').trim().slice(0, 64);
+    let assigneeLabel = '';
+    if (nextAssignee) {
+      const allUsers = await dataStore.listUsersAsync();
+      const staff = allUsers.find((u) => u.id === nextAssignee && u.active !== false);
+      if (!staff) {
+        sendJson(
+          res,
+          400,
+          { ok: false, error: { code: 'INVALID_ASSIGNEE', message: 'Selected Reservations staff member is not active.' } },
+          adminHeaders
+        );
+        return;
+      }
+      assigneeLabel = `${staff.name} (${staff.roleLabel})`;
+    }
+
+    const nowIso = new Date().toISOString();
+    const nextTriage = {
+      ...current.triage,
+      stage: 'forwarded',
+      forwardedAt: nowIso,
+      forwardedBy: currentUser.name,
+      ...(body.adminNotes !== undefined ? { adminNotes: String(body.adminNotes || '').trim().slice(0, 2000) } : {}),
+      ...(Array.isArray(body.selectedHotelIds) ? { selectedHotelIds: body.selectedHotelIds } : {}),
+      ...(body.selectedGuideId !== undefined ? { selectedGuideId: String(body.selectedGuideId || '').trim().slice(0, 64) } : {}),
+    };
+
+    const actionMessage = assigneeLabel
+      ? `Admin reviewed & assigned to ${assigneeLabel} for client booking execution`
+      : 'Admin reviewed & forwarded to Reservations Queue';
+
+    const updated = await dataStore.updateInquiryMetaAsync(
+      ref,
+      {
+        assignedUserId: nextAssignee,
+        triage: nextTriage,
+      },
+      {
+        actorName: currentUser.name,
+        kind: 'forwarded',
+        message: actionMessage,
+      }
+    );
+
+    await dataStore.appendAuditLogAsync({
+      actor: currentUser,
+      action: 'booking_forwarded',
+      targetRef: ref,
+      summary: actionMessage,
+    });
+    sendJson(res, 200, { ok: true, inquiry: updated }, adminHeaders);
+    return;
+  }
+
+  // Claim an Unassigned Booking (Reservations / Manager — must already be forwarded by Admin unless caller has triage permission)
   const claimMatch = urlPath.match(/^\/api\/admin\/inquiries\/([A-Z0-9-]+)\/claim$/);
   if (claimMatch && req.method === 'POST') {
     if (!can('bookings:claim') && !can('bookings:assign')) {
@@ -958,6 +1057,14 @@ async function handleAdminRoute(req, res, urlPath) {
       sendJson(res, 404, { ok: false, error: { code: 'NOT_FOUND', message: 'Booking reference not found.' } }, adminHeaders);
       return;
     }
+    if (current.triage?.stage !== 'forwarded' && !can('bookings:triage')) {
+      sendForbidden(
+        res,
+        adminHeaders,
+        'This booking is awaiting Admin review before being forwarded to Reservations.'
+      );
+      return;
+    }
     if (current.assignedUserId && current.assignedUserId !== currentUser.id && !can('bookings:assign')) {
       sendJson(
         res,
@@ -967,9 +1074,18 @@ async function handleAdminRoute(req, res, urlPath) {
       );
       return;
     }
+    const claimPatch = { assignedUserId: currentUser.id };
+    if (current.triage?.stage !== 'forwarded') {
+      claimPatch.triage = {
+        ...current.triage,
+        stage: 'forwarded',
+        forwardedAt: new Date().toISOString(),
+        forwardedBy: currentUser.name,
+      };
+    }
     const updated = await dataStore.updateInquiryMetaAsync(
       ref,
-      { assignedUserId: currentUser.id },
+      claimPatch,
       {
         actorName: currentUser.name,
         kind: 'claimed',
@@ -1174,7 +1290,8 @@ async function handleAdminRoute(req, res, urlPath) {
       body.status !== undefined ||
       body.internalNotes !== undefined ||
       body.assignedUserId !== undefined ||
-      body.quoteOverride !== undefined;
+      body.quoteOverride !== undefined ||
+      body.triage !== undefined;
     const wantsChecklistWrite = body.checklist !== undefined;
 
     if (wantsBookingWrite && !can('bookings:write')) {
@@ -1186,7 +1303,7 @@ async function handleAdminRoute(req, res, urlPath) {
       return;
     }
     if (body.assignedUserId !== undefined && !can('bookings:assign')) {
-      sendForbidden(res, adminHeaders, 'Only Desk Managers can reassign bookings to other staff.');
+      sendForbidden(res, adminHeaders, 'Only Admin or Desk Managers can reassign bookings to other staff.');
       return;
     }
 
@@ -1258,6 +1375,41 @@ async function handleAdminRoute(req, res, urlPath) {
       const nextAssignee = String(body.assignedUserId || '').trim().slice(0, 64);
       if (nextAssignee !== current.assignedUserId) changes.push(nextAssignee ? 'assigned Reservations owner' : 'returned to Unassigned queue');
       patch.assignedUserId = nextAssignee;
+      if (nextAssignee && current.triage?.stage !== 'forwarded' && can('bookings:triage')) {
+        patch.triage = {
+          ...current.triage,
+          stage: 'forwarded',
+          forwardedAt: new Date().toISOString(),
+          forwardedBy: currentUser.name,
+        };
+        changes.push('forwarded from Admin triage to Reservations');
+      }
+    }
+    if (body.triage !== undefined && typeof body.triage === 'object') {
+      const mergedTriage = { ...(patch.triage || current.triage || {}) };
+      if (Array.isArray(body.triage.selectedHotelIds)) {
+        mergedTriage.selectedHotelIds = body.triage.selectedHotelIds;
+        changes.push('updated selected partner hotels');
+      }
+      if (body.triage.selectedGuideId !== undefined) {
+        mergedTriage.selectedGuideId = String(body.triage.selectedGuideId || '').trim().slice(0, 64);
+        changes.push('updated assigned tour guide');
+      }
+      if (can('bookings:triage')) {
+        if (body.triage.adminNotes !== undefined) {
+          mergedTriage.adminNotes = String(body.triage.adminNotes || '').trim().slice(0, 2000);
+          changes.push('updated Admin instructions');
+        }
+        if (body.triage.stage === 'forwarded' || body.triage.stage === 'pending_admin') {
+          if (body.triage.stage === 'forwarded' && current.triage?.stage !== 'forwarded') {
+            mergedTriage.forwardedAt = new Date().toISOString();
+            mergedTriage.forwardedBy = currentUser.name;
+            changes.push('forwarded to Reservations');
+          }
+          mergedTriage.stage = body.triage.stage;
+        }
+      }
+      patch.triage = mergedTriage;
     }
     if (body.checklist !== undefined && typeof body.checklist === 'object') {
       // Finance owns depositReceived & sdfRemitted unless Manager overrides; block Reservations from self-verifying deposit
@@ -1306,6 +1458,107 @@ async function handleAdminRoute(req, res, urlPath) {
       summary: `Permanently purged booking record ${ref} (privacy deletion)`,
     });
     sendJson(res, 200, { ok: true, deletedReference: ref }, adminHeaders);
+    return;
+  }
+
+  // Partner Inventory (Bhutan Locations, Partner Hotels & Licensed Tour Guides)
+  if (urlPath === '/api/admin/inventory' && req.method === 'GET') {
+    if (!can('inventory:read')) {
+      sendForbidden(res, adminHeaders);
+      return;
+    }
+    const inventory = await dataStore.getInventoryAsync();
+    sendJson(res, 200, { ok: true, inventory }, adminHeaders);
+    return;
+  }
+
+  const invCollectionMatch = urlPath.match(/^\/api\/admin\/inventory\/(locations|hotels|guides)$/);
+  if (invCollectionMatch && req.method === 'POST') {
+    if (!can('inventory:manage')) {
+      sendForbidden(res, adminHeaders, 'Only Admin can add or edit Hotels, Locations, and Tour Guides.');
+      return;
+    }
+    const kind = invCollectionMatch[1];
+    let body;
+    try {
+      body = await readJsonBody(req, 16 * 1024);
+    } catch (err) {
+      sendJson(res, err.statusCode || 400, { ok: false, error: { code: 'INVALID_BODY', message: err.message } }, adminHeaders);
+      return;
+    }
+    try {
+      const { item, inventory } = await dataStore.saveInventoryEntityAsync(kind, body, null);
+      await dataStore.appendAuditLogAsync({
+        actor: currentUser,
+        action: 'inventory_created',
+        targetRef: item.id,
+        summary: `Added ${kind.slice(0, -1)} "${item.name}"`,
+      });
+      sendJson(res, 201, { ok: true, item, inventory }, adminHeaders);
+    } catch (err) {
+      sendJson(
+        res,
+        err.statusCode || 400,
+        { ok: false, error: { code: 'INVENTORY_INVALID', message: err.message } },
+        adminHeaders
+      );
+    }
+    return;
+  }
+
+  const invItemMatch = urlPath.match(/^\/api\/admin\/inventory\/(locations|hotels|guides)\/([A-Za-z0-9_-]+)$/);
+  if (invItemMatch && req.method === 'PATCH') {
+    if (!can('inventory:manage')) {
+      sendForbidden(res, adminHeaders, 'Only Admin can edit Hotels, Locations, and Tour Guides.');
+      return;
+    }
+    const [, kind, itemId] = invItemMatch;
+    let body;
+    try {
+      body = await readJsonBody(req, 16 * 1024);
+    } catch (err) {
+      sendJson(res, err.statusCode || 400, { ok: false, error: { code: 'INVALID_BODY', message: err.message } }, adminHeaders);
+      return;
+    }
+    try {
+      const { item, inventory } = await dataStore.saveInventoryEntityAsync(kind, body, itemId);
+      await dataStore.appendAuditLogAsync({
+        actor: currentUser,
+        action: 'inventory_updated',
+        targetRef: item.id,
+        summary: `Updated ${kind.slice(0, -1)} "${item.name}"`,
+      });
+      sendJson(res, 200, { ok: true, item, inventory }, adminHeaders);
+    } catch (err) {
+      sendJson(
+        res,
+        err.statusCode || 400,
+        { ok: false, error: { code: 'INVENTORY_UPDATE_FAILED', message: err.message } },
+        adminHeaders
+      );
+    }
+    return;
+  }
+
+  if (invItemMatch && req.method === 'DELETE') {
+    if (!can('inventory:manage')) {
+      sendForbidden(res, adminHeaders, 'Only Admin can delete Hotels, Locations, and Tour Guides.');
+      return;
+    }
+    const [, kind, itemId] = invItemMatch;
+    const removed = await dataStore.deleteInventoryEntityAsync(kind, itemId);
+    if (!removed) {
+      sendJson(res, 404, { ok: false, error: { code: 'NOT_FOUND', message: 'Inventory record not found.' } }, adminHeaders);
+      return;
+    }
+    await dataStore.appendAuditLogAsync({
+      actor: currentUser,
+      action: 'inventory_deleted',
+      targetRef: itemId,
+      summary: `Deleted ${kind.slice(0, -1)} (${itemId})`,
+    });
+    const inventory = await dataStore.getInventoryAsync();
+    sendJson(res, 200, { ok: true, deletedId: itemId, inventory }, adminHeaders);
     return;
   }
 
@@ -1559,11 +1812,128 @@ function handleInquiryPost(req, res) {
       return;
     }
 
-    const type = body.type === 'booking' ? 'booking' : 'inquiry';
-    const source = type === 'booking' ? '/plan-my-trip' : '/contact';
+    const type =
+      body.type === 'custom_tour'
+        ? 'custom_tour'
+        : body.type === 'booking'
+          ? 'booking'
+          : 'inquiry';
+    const source =
+      type === 'custom_tour'
+        ? '/custom-tour'
+        : type === 'booking'
+          ? '/plan-my-trip'
+          : '/contact';
     let record;
 
-    if (type === 'booking') {
+    if (type === 'custom_tour') {
+      const validation = validateCustomTourInput(body);
+      if (!validation.valid) {
+        sendErrorResponse(
+          req,
+          res,
+          isForm,
+          400,
+          'VALIDATION_ERROR',
+          validation.firstMessage,
+          validation.firstField
+        );
+        return;
+      }
+
+      const reference = generateReference();
+      const totalNights = validation.sanitized.totalNights;
+      const endDate = addNightsUTC(validation.sanitized.startDate, totalNights);
+
+      let activeLocationsById = new Map();
+      let activeLocationsByDz = new Map();
+      let activeHotelsById = new Map();
+      let activeGuidesById = new Map();
+      try {
+        const inv = await dataStore.getInventoryAsync();
+        for (const l of inv?.locations || []) {
+          if (l.active !== false) {
+            activeLocationsById.set(l.id, l);
+            if (!activeLocationsByDz.has(l.dzongkhag)) activeLocationsByDz.set(l.dzongkhag, l);
+          }
+        }
+        for (const h of inv?.hotels || []) {
+          if (h.active !== false) activeHotelsById.set(h.id, h);
+        }
+        for (const g of inv?.guides || []) {
+          if (g.active !== false) activeGuidesById.set(g.id, g);
+        }
+      } catch {}
+
+      let cursorDate = validation.sanitized.startDate;
+      const preferredHotelsMap = new Map();
+      const matchedHotelIds = [];
+      const resolvedStops = validation.sanitized.stops.map((s) => {
+        const stopEnd = addNightsUTC(cursorDate, s.nights);
+        const loc = activeLocationsById.get(s.locationId) || activeLocationsByDz.get(s.dzongkhag);
+        const stopHotels = [];
+        for (const hid of s.hotelIds) {
+          const h = activeHotelsById.get(hid);
+          if (h) {
+            stopHotels.push({ id: h.id, name: h.name, dzongkhag: h.dzongkhag });
+            if (!preferredHotelsMap.has(h.id)) {
+              preferredHotelsMap.set(h.id, { id: h.id, name: h.name, dzongkhag: h.dzongkhag });
+              matchedHotelIds.push(h.id);
+            }
+          }
+        }
+        const entry = {
+          locationId: loc?.id || s.locationId || '',
+          name: loc?.name || s.name,
+          dzongkhag: loc?.dzongkhag || s.dzongkhag,
+          nights: s.nights,
+          startDate: cursorDate,
+          endDate: stopEnd,
+          permitRequired: Boolean(loc?.permitRequired),
+          hotels: stopHotels,
+        };
+        cursorDate = stopEnd;
+        return entry;
+      });
+
+      const chosenGuide = validation.sanitized.preferredGuideId
+        ? activeGuidesById.get(validation.sanitized.preferredGuideId)
+        : null;
+
+      record = {
+        reference,
+        receivedAt: new Date().toISOString(),
+        type: 'booking',
+        fullName: validation.sanitized.fullName,
+        email: validation.sanitized.email,
+        phone: validation.sanitized.phone,
+        notes: validation.sanitized.notes,
+        tourSlug: 'custom',
+        tourTitle: `Custom Tour (${resolvedStops.map((s) => s.dzongkhag).filter((v, i, a) => a.indexOf(v) === i).slice(0, 4).join(' → ')})`,
+        startDate: validation.sanitized.startDate,
+        endDate,
+        adults: validation.sanitized.adults,
+        children: validation.sanitized.children,
+        youngChildren: validation.sanitized.youngChildren,
+        // Price is intentionally quoted manually by the CEO / Admin team
+        estimatedAdultTotalUSD: 0,
+        dob: validation.sanitized.dob,
+        nationality: validation.sanitized.nationality,
+        ...(preferredHotelsMap.size > 0 ? { preferredHotels: [...preferredHotelsMap.values()] } : {}),
+        customItinerary: {
+          stops: resolvedStops,
+          totalNights,
+          totalDays: totalNights + 1,
+          preferredGuideId: chosenGuide?.id || '',
+          preferredGuideName: chosenGuide?.name || '',
+          guideStyle: validation.sanitized.guideStyle || '',
+          priceStatus: 'quote_by_team',
+        },
+        source,
+      };
+      record.__matchedHotelIds = matchedHotelIds;
+      record.__matchedGuideId = chosenGuide?.id || '';
+    } else if (type === 'booking') {
       const slugs = [...tourCatalogue.keys()];
       const validation = validateBookingInput(body, slugs);
       if (!validation.valid) {
@@ -1589,6 +1959,29 @@ function handleInquiryPost(req, res) {
       const endDate = addNightsUTC(validation.sanitized.startDate, tourInfo.nights);
       const estimatedAdultTotalUSD = validation.sanitized.adults * tourInfo.price;
 
+      let preferredHotels = [];
+      let matchedHotelIds = [];
+      if (
+        Array.isArray(validation.sanitized.preferredHotelIds) &&
+        validation.sanitized.preferredHotelIds.length > 0
+      ) {
+        try {
+          const inv = await dataStore.getInventoryAsync();
+          const activeById = new Map(
+            (inv?.hotels || [])
+              .filter((h) => h.active !== false)
+              .map((h) => [h.id, h])
+          );
+          for (const hid of validation.sanitized.preferredHotelIds) {
+            const h = activeById.get(hid);
+            if (h) {
+              matchedHotelIds.push(h.id);
+              preferredHotels.push({ id: h.id, name: h.name, dzongkhag: h.dzongkhag });
+            }
+          }
+        } catch {}
+      }
+
       record = {
         reference,
         receivedAt: new Date().toISOString(),
@@ -1607,8 +2000,10 @@ function handleInquiryPost(req, res) {
         estimatedAdultTotalUSD,
         dob: validation.sanitized.dob,
         nationality: validation.sanitized.nationality,
+        ...(preferredHotels.length > 0 ? { preferredHotels } : {}),
         source,
       };
+      record.__matchedHotelIds = matchedHotelIds;
     } else {
       const validation = validateInquiryInput(body);
       if (!validation.valid) {
@@ -1639,8 +2034,22 @@ function handleInquiryPost(req, res) {
       };
     }
 
+    const preselectedHotelIds = Array.isArray(record.__matchedHotelIds) ? record.__matchedHotelIds : [];
+    const preselectedGuideId = typeof record.__matchedGuideId === 'string' ? record.__matchedGuideId : '';
+    delete record.__matchedHotelIds;
+    delete record.__matchedGuideId;
+
     try {
       await dataStore.createInquiryAsync(record);
+      if (preselectedHotelIds.length > 0 || preselectedGuideId) {
+        await dataStore.updateInquiryMetaAsync(record.reference, {
+          triage: {
+            stage: 'pending_admin',
+            ...(preselectedHotelIds.length > 0 ? { selectedHotelIds: preselectedHotelIds } : {}),
+            ...(preselectedGuideId ? { selectedGuideId: preselectedGuideId } : {}),
+          },
+        });
+      }
     } catch (err) {
       console.error(`Failed storing inquiry ${record.reference}:`, err.message);
       sendJson(res, 500, {
@@ -1733,10 +2142,12 @@ export async function prepareNextApp({ dev = false } = {}) {
   const nextFactory = nextMod.default || nextMod;
   const app = nextFactory({ dev, dir: __dirname });
   await app.prepare();
-  return { app, handler: app.getRequestHandler() };
+  const upgradeHandler = typeof app.getUpgradeHandler === 'function' ? app.getUpgradeHandler() : null;
+  return { app, handler: app.getRequestHandler(), upgradeHandler };
 }
 
-export function createAppServer({ adminPortalOnly = false, nextHandler = null } = {}) {
+export function createAppServer({ adminPortalOnly = false, nextHandler = null, dev = IS_DEV_SERVER } = {}) {
+  const serverSecurityHeaders = dev === IS_DEV_SERVER ? SECURITY_HEADERS : buildSecurityHeaders({ dev });
   return http.createServer((req, res) => {
     const startMs = Date.now();
     const rawUrl = req.url || '/';
@@ -1762,6 +2173,42 @@ export function createAppServer({ adminPortalOnly = false, nextHandler = null } 
           });
         })
         .catch(() => sendJson(res, 500, { ok: false, error: { code: 'SERVER_ERROR', message: 'Unable to load settings.' } }));
+      return;
+    }
+
+    if (urlPath === '/api/public/hotels' && req.method === 'GET') {
+      dataStore
+        .getInventoryAsync()
+        .then((inv) => {
+          const hotels = (inv?.hotels || [])
+            .filter((h) => h.active !== false)
+            .map(sanitizePublicHotel);
+          sendJson(res, 200, { ok: true, hotels });
+        })
+        .catch(() =>
+          sendJson(res, 500, { ok: false, error: { code: 'SERVER_ERROR', message: 'Unable to load partner hotels.' } })
+        );
+      return;
+    }
+
+    if (urlPath === '/api/public/custom-tour-options' && req.method === 'GET') {
+      dataStore
+        .getInventoryAsync()
+        .then((inv) => {
+          const locations = (inv?.locations || [])
+            .filter((l) => l.active !== false)
+            .map(sanitizePublicLocation);
+          const hotels = (inv?.hotels || [])
+            .filter((h) => h.active !== false)
+            .map(sanitizePublicHotel);
+          const guides = (inv?.guides || [])
+            .filter((g) => g.active !== false)
+            .map(sanitizePublicGuide);
+          sendJson(res, 200, { ok: true, locations, hotels, guides });
+        })
+        .catch(() =>
+          sendJson(res, 500, { ok: false, error: { code: 'SERVER_ERROR', message: 'Unable to load custom tour options.' } })
+        );
       return;
     }
 
@@ -1901,7 +2348,7 @@ export function createAppServer({ adminPortalOnly = false, nextHandler = null } 
     }
 
     if (nextHandler) {
-      for (const [k, v] of Object.entries(SECURITY_HEADERS)) {
+      for (const [k, v] of Object.entries(serverSecurityHeaders)) {
         res.setHeader(k, v);
       }
       if (
@@ -1919,7 +2366,7 @@ export function createAppServer({ adminPortalOnly = false, nextHandler = null } 
       nextHandler(req, res).catch((err) => {
         console.error(`Next handler error on ${urlPath}:`, err.message);
         if (!res.headersSent) {
-          res.writeHead(500, SECURITY_HEADERS);
+          res.writeHead(500, serverSecurityHeaders);
           res.end('Internal Server Error');
         }
       });
@@ -1930,7 +2377,7 @@ export function createAppServer({ adminPortalOnly = false, nextHandler = null } 
     const staticSub = normalizedSub || 'index.html';
     const candidateBase = path.resolve(STATIC_DIR, staticSub);
     if (candidateBase !== STATIC_DIR && !candidateBase.startsWith(STATIC_PREFIX)) {
-      res.writeHead(403, SECURITY_HEADERS);
+      res.writeHead(403, serverSecurityHeaders);
       res.end('Forbidden');
       return;
     }
@@ -1955,7 +2402,7 @@ export function createAppServer({ adminPortalOnly = false, nextHandler = null } 
     const stat = fs.statSync(resolvedFile);
     const ext = path.extname(resolvedFile).toLowerCase();
     res.writeHead(200, {
-      ...SECURITY_HEADERS,
+      ...serverSecurityHeaders,
       ...extraStaticHeaders,
       'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
       'Content-Length': stat.size,
@@ -1975,10 +2422,15 @@ export function createAdminPortalServer(options = {}) {
 
 if (process.argv[1] === __filename) {
   (async () => {
-    const isDev = process.argv.includes('--dev') || process.env.NEXT_DEV === '1';
+    const isDev = IS_DEV_SERVER;
     await dataStore.init();
-    const { handler: nextHandler } = await prepareNextApp({ dev: isDev });
-    const server = createAppServer({ nextHandler });
+    const { handler: nextHandler, upgradeHandler } = await prepareNextApp({ dev: isDev });
+    const server = createAppServer({ nextHandler, dev: isDev });
+    if (upgradeHandler) {
+      server.on('upgrade', (req, socket, head) => {
+        Promise.resolve(upgradeHandler(req, socket, head)).catch(() => {});
+      });
+    }
     server.listen(PORT, async () => {
       const emailCfg = getEmailConfig();
       const configured = await dataStore.isConfiguredAsync();
@@ -1986,7 +2438,12 @@ if (process.argv[1] === __filename) {
         `Public Website:  http://localhost:${PORT} (${isDev ? 'Next.js Dev Mode' : 'Dynamic Next.js SSR'})`
       );
       if (ADMIN_PORT && ADMIN_PORT !== PORT) {
-        const adminServer = createAdminPortalServer({ nextHandler });
+        const adminServer = createAdminPortalServer({ nextHandler, dev: isDev });
+        if (upgradeHandler) {
+          adminServer.on('upgrade', (req, socket, head) => {
+            Promise.resolve(upgradeHandler(req, socket, head)).catch(() => {});
+          });
+        }
         adminServer.listen(ADMIN_PORT, () => {
           console.log(
             `Admin Portal:    http://localhost:${ADMIN_PORT} (dedicated portal; ${configured ? 'auth configured' : 'set ADMIN_PASSWORD in .env'})`

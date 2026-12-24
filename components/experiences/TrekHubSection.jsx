@@ -7,7 +7,7 @@ import styles from './Experiences.module.css';
 
 export default function TrekHubSection({ title, intro, defaultTrek = 'dagala' }) {
   const [activeHubId, setActiveHubId] = useState(defaultTrek);
-  const mapUrl = `/maps/trek-map.html?trek=${activeHubId}`;
+  const mapUrl = `/maps/trek-map.html?trek=${activeHubId}&v=2026-12-24-3`;
 
   return (
     <section className={styles.trekHubBox} id="trek-3d-explorer">

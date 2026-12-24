@@ -4,8 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import http from 'http';
 import os from 'os';
-import { validateBookingInput, validateInquiryInput } from '../lib/validation.js';
+import { validateBookingInput, validateCustomTourInput, validateInquiryInput } from '../lib/validation.js';
 import { getBookingDateBounds } from '../lib/format.js';
+import { getPhoneCodeForNationality, site } from '../data/site.js';
 import { tours } from '../data/tours.js';
 
 const tmpDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yuevaan-test-'));
@@ -15,9 +16,19 @@ process.env.INQUIRIES_DIR = tmpDataDir;
 process.env.INQUIRY_WEBHOOK_URL = 'http://127.0.0.1:59999/dead-webhook';
 process.env.TRUST_PROXY = '1';
 
-const { createAppServer, generateReference, prepareNextApp } = await import('../server.js');
+const { buildCspHeader, createAppServer, generateReference, prepareNextApp } = await import('../server.js');
 
 const allSlugs = tours.map((t) => t.slug);
+
+test('CSP policy omits unsafe-eval in production and enables unsafe-eval + HMR WebSockets in dev mode', () => {
+  const prodCsp = buildCspHeader({ dev: false });
+  assert.equal(prodCsp.includes("'unsafe-eval'"), false);
+  assert.match(prodCsp, /script-src 'self' 'unsafe-inline' https:\/\/unpkg\.com/);
+
+  const devCsp = buildCspHeader({ dev: true });
+  assert.match(devCsp, /script-src 'self' 'unsafe-inline' 'unsafe-eval' https:\/\/unpkg\.com/);
+  assert.match(devCsp, /connect-src 'self' ws: wss:/);
+});
 
 test('BR-09 generateReference produces 1000 unique valid references for a single day', () => {
   const seen = new Set();
@@ -27,6 +38,54 @@ test('BR-09 generateReference produces 1000 unique valid references for a single
     assert.match(ref, /^YBT-\d{8}-[A-HJ-NP-Z2-9]{4}$/);
   }
   assert.equal(seen.size, 1000);
+});
+
+test('Every specific nationality maps to a valid dialing code accepted by booking validation', () => {
+  const bounds = getBookingDateBounds();
+  const optionCodes = new Set(site.travellerOptions.phoneCodeOptions.map((o) => o.code));
+
+  assert.equal(getPhoneCodeForNationality('Bhutan'), '+975');
+  assert.equal(getPhoneCodeForNationality('India'), '+91');
+  assert.equal(getPhoneCodeForNationality('United States'), '+1');
+  assert.equal(getPhoneCodeForNationality('Canada'), '+1');
+  assert.equal(getPhoneCodeForNationality('United Kingdom'), '+44');
+  assert.equal(getPhoneCodeForNationality('Australia'), '+61');
+  assert.equal(getPhoneCodeForNationality('Maldives'), '+960');
+  assert.equal(getPhoneCodeForNationality('Other International Passport'), null);
+
+  for (const nat of site.travellerOptions.nationalities) {
+    if (nat === 'Other International Passport') continue;
+    const code = getPhoneCodeForNationality(nat);
+    assert.ok(code, `Expected dialing code mapping for nationality "${nat}"`);
+    assert.ok(
+      site.travellerOptions.phoneCodes.includes(code),
+      `Dialing code ${code} for "${nat}" must be in site.travellerOptions.phoneCodes`
+    );
+    assert.ok(
+      optionCodes.has(code),
+      `Dialing code ${code} for "${nat}" must be in site.travellerOptions.phoneCodeOptions`
+    );
+
+    const check = validateBookingInput(
+      {
+        tourSlug: 'owl-trek',
+        startDate: bounds.defaultStart,
+        adults: 2,
+        children: 0,
+        youngChildren: 0,
+        fullName: 'Test Traveller',
+        email: 'traveller@example.com',
+        dob: '1988-05-12',
+        nationality: nat,
+        phoneCode: code,
+        phoneNumber: '77123456',
+        agreeTerms: true,
+      },
+      allSlugs
+    );
+    assert.equal(check.valid, true, `Expected valid booking for ${nat} (${code}), got ${JSON.stringify(check.errors)}`);
+    assert.equal(check.sanitized.phone, `${code} 77123456`);
+  }
 });
 
 test('Business Rules §5 validation rejects underage lead traveller and bad dates', () => {
@@ -56,6 +115,33 @@ test('Business Rules §5 validation rejects underage lead traveller and bad date
   assert.ok(inq.errors.fullName);
   assert.ok(inq.errors.email);
   assert.ok(inq.errors.phone);
+
+  const ctBad = validateCustomTourInput({ stops: [], fullName: 'X', email: 'bad' });
+  assert.equal(ctBad.valid, false);
+  assert.ok(ctBad.errors.stops);
+
+  const ctGood = validateCustomTourInput({
+    startDate: bounds.defaultStart,
+    stops: [
+      { locationId: 'loc_paro', name: 'Paro Valley', dzongkhag: 'Paro', nights: 2, hotelIds: ['htl_zhiwaling_paro'] },
+      { locationId: 'loc_bumthang', name: 'Bumthang Valley', dzongkhag: 'Bumthang', nights: 3, hotelIds: [] },
+    ],
+    adults: 2,
+    children: 0,
+    youngChildren: 0,
+    fullName: 'Clara Bennett',
+    email: 'clara@example.com',
+    dob: '1988-03-10',
+    nationality: 'United Kingdom',
+    phoneCode: '+44',
+    phoneNumber: '7700900456',
+    preferredGuideId: 'gde_sangay',
+    guideStyle: 'Cultural & Heritage',
+    agreeTerms: true,
+  });
+  assert.equal(ctGood.valid, true);
+  assert.equal(ctGood.sanitized.totalNights, 5);
+  assert.equal(ctGood.sanitized.stops.length, 2);
 });
 
 test('Server integration: AC-03, AC-27, AC-28, AC-29, AC-30, AC-31, Security & Images', async () => {
@@ -229,7 +315,20 @@ test('Server integration: AC-03, AC-27, AC-28, AC-29, AC-30, AC-31, Security & I
     assert.match(openRedirTest.headers.location, /^\/contact\?error=/);
     assert.equal(openRedirTest.headers.location.startsWith('//'), false);
 
-    // 9. Images <= 250 KB check (AC §4)
+    // 9. Public custom-tour options endpoint strips private rates/contacts
+    const ctOptsRes = await request('GET', '/api/public/custom-tour-options');
+    assert.equal(ctOptsRes.status, 200);
+    const ctOpts = JSON.parse(ctOptsRes.body);
+    assert.equal(ctOpts.ok, true);
+    assert.ok(Array.isArray(ctOpts.locations) && ctOpts.locations.length > 0);
+    assert.ok(Array.isArray(ctOpts.hotels) && ctOpts.hotels.length > 0);
+    assert.ok(Array.isArray(ctOpts.guides) && ctOpts.guides.length > 0);
+    assert.equal('contractedRateUsd' in ctOpts.hotels[0], false);
+    assert.equal('dailyRateUsd' in ctOpts.guides[0], false);
+    assert.equal('phone' in ctOpts.guides[0], false);
+    assert.equal('email' in ctOpts.guides[0], false);
+
+    // 10. Images <= 250 KB check (AC §4)
     const imagesDir = path.resolve('c:\\Users\\Pema\\Desktop\\Yuevaan IT Technologies\\yuevaan-travels\\public\\images');
     for (const file of fs.readdirSync(imagesDir)) {
       const sz = fs.statSync(path.join(imagesDir, file)).size;

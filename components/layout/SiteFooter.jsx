@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import Icon from '@/components/icons';
+import FooterScenicBand from './FooterScenicBand';
 import { site } from '@/data/site';
 
 export default function SiteFooter({ siteConfig = site }) {
@@ -7,6 +8,7 @@ export default function SiteFooter({ siteConfig = site }) {
 
   return (
     <footer className="site-footer" id="contact" role="contentinfo">
+      <FooterScenicBand />
       <div className="footer-container">
         <div className="footer-grid">
           {/* Col 1: Brand & Agency Identity */}
@@ -116,12 +118,14 @@ export default function SiteFooter({ siteConfig = site }) {
               </a>
             </div>
             <span className="footer-contact-hours">{siteConfig.contact.hours}</span>
-            <div className="footer-quick-actions">
-              <Link href="/plan-my-trip" className="footer-action-link">
-                Plan Your Custom Journey →
-              </Link>
-            </div>
           </div>
+        </div>
+
+        {/* Subtle Himalayan Coordinates Strip */}
+        <div className="footer-coords-strip">
+          <span>27.4728° N, 89.6393° E · Thimphu, Kingdom of Bhutan</span>
+          <span className="footer-coords-dot" aria-hidden="true">·</span>
+          <span>Altitude 2,334 m · Gross National Happiness Country</span>
         </div>
 
         {/* Bottom Row: Legal & Back to Top */}

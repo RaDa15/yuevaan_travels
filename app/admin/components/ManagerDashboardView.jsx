@@ -23,6 +23,7 @@ export default function ManagerDashboardView({
   alerts,
   siteConfig,
   onAssignBooking,
+  onForwardBooking,
   onSelectBooking,
   onNavigate,
   onRefresh,
@@ -47,7 +48,7 @@ export default function ManagerDashboardView({
   const unassignedQueue = useMemo(
     () =>
       inquiries
-        .filter((i) => !i.assignedUserId && i.status !== 'archived')
+        .filter((i) => (!i.assignedUserId || i.triage?.stage !== 'forwarded') && i.status !== 'archived')
         .sort((a, b) => String(a.receivedAt || '').localeCompare(String(b.receivedAt || ''))),
     [inquiries]
   );
@@ -63,10 +64,13 @@ export default function ManagerDashboardView({
   );
 
   const handleQuickAssign = async (ref, userId) => {
-    if (!userId) return;
     setAssigningRef(ref);
     try {
-      await onAssignBooking(ref, userId);
+      if (onForwardBooking) {
+        await onForwardBooking(ref, { assignedUserId: userId || '' });
+      } else if (userId) {
+        await onAssignBooking(ref, userId);
+      }
     } finally {
       setAssigningRef('');
     }
@@ -190,7 +194,13 @@ export default function ManagerDashboardView({
                     <div className={styles.badges}>
                       <span className={styles.refCode}>{item.reference}</span>
                       <span className={`${styles.badge} ${styles.badgeBooking}`}>{item.type}</span>
-                      <span className={`${styles.badge} ${styles.badgeStatusNew}`}>{item.status}</span>
+                      <span
+                        className={`${styles.badge} ${
+                          item.triage?.stage !== 'forwarded' ? styles.badgePendingAdmin : styles.badgeForwarded
+                        }`}
+                      >
+                        {item.triage?.stage !== 'forwarded' ? 'Pending Admin Review' : 'Forwarded Queue'}
+                      </span>
                     </div>
                     <strong className={styles.queueGuestName}>
                       {item.fullName} — {item.type === 'booking' ? item.tourTitle : 'General Inquiry'}
